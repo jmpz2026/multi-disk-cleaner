@@ -9,10 +9,12 @@
   <img alt="Estado: en desarrollo" src="https://img.shields.io/badge/estado-en%20desarrollo-A32E4A?style=for-the-badge&labelColor=12303F" />
 </p>
 
+<p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
+
 Otros programas te enseñan qué ocupa espacio. **Multi Disk Cleaner te dice además qué puedes borrar**, qué pasa si lo borras y cómo se recupera.
 
 > [!NOTE]
-> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. También puede explicar con IA lo que ninguna regla conoce. El instalador [viene después](#estado).
+> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. La ventana además busca duplicados, muestra qué cambió entre escaneos y puede explicar con IA lo que ninguna regla conoce. El instalador [viene después](#estado).
 
 ## Cómo funciona
 
@@ -90,14 +92,23 @@ Después de `--rule` va el nombre de una regla propia, como los que muestra `mdc
 
 La excepción son los comandos oficiales, como `pip cache purge`, que se piden con `--command`. No usan la Papelera, y el programa lo avisa antes de ejecutarlos.
 
-## Explicaciones con IA
+## Cambios y duplicados
 
-Es opcional y solo funciona desde la ventana. Eliges el proveedor: Claude, DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio u otro compatible con OpenAI. Con Ollama o LM Studio en tu equipo, el programa no envía los datos fuera.
+Los dos están en la ventana.
 
-- **Tú decides cuándo.** Antes de enviar ves cuántas carpetas son, a qué servidor van y un costo aproximado, si conocemos el precio del modelo.
-- **Qué se envía:** rutas reales, nombres, tamaños y fechas de carpetas de 100 MiB o más que ninguna regla conoce. Las rutas pueden incluir tu nombre de usuario. Nunca se envía el contenido de los archivos.
-- **La IA solo explica.** Nunca marca algo como seguro ni borra nada. Como mucho, te deja marcar una carpeta para revisarla y moverla a la Papelera.
-- **No pagas dos veces** por una carpeta que no ha cambiado: la respuesta se guarda en tu equipo.
+- **Cambios** compara el escaneo con otro anterior de la misma unidad: qué creció, qué se redujo, qué es nuevo y qué ya no está. En tu equipo se guardan los últimos 20 escaneos por unidad, solo con carpetas de 50 MiB o más. Puedes borrar el historial cuando quieras.
+- **Duplicados** encuentra archivos idénticos de 1 MiB o más comparando su contenido entero, y solo cuando lo pides. Tú eliges qué copias mover a la Papelera. Siempre queda al menos una, y se vuelve a leer justo antes de mover las otras.
+
+## Explicaciones y chat con IA
+
+Son opcionales y solo funcionan desde la ventana. Eliges el proveedor: Claude, DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio u otro compatible con OpenAI. Con Ollama o LM Studio en tu equipo, el programa no envía los datos fuera.
+
+- **Tú decides cuándo.** Antes de enviar algo para un análisis ves cuántas carpetas son, a qué servidor van y un costo aproximado, si conocemos el precio del modelo.
+- **Qué envía el análisis:** rutas reales, nombres, tamaños y fechas de carpetas de 100 MiB o más que ninguna regla conoce.
+- **Qué puede enviar el chat:** los mismos datos, pero de cualquier parte de la unidad escaneada, y las carpetas que cambiaron desde escaneos anteriores. Por eso pide un consentimiento propio, salvo con un modelo local. La conversación no se guarda.
+- **Las rutas pueden incluir tu nombre de usuario.** Nunca se envía el contenido de los archivos.
+- **La IA solo explica y propone.** Nunca marca algo como seguro ni borra nada. Tú marcas lo que quieras limpiar, y pasa por las mismas comprobaciones de siempre.
+- **No pagas dos veces** por analizar una carpeta que no ha cambiado: la respuesta se guarda en tu equipo.
 - **Tu clave** queda en el Administrador de credenciales de Windows.
 
 Aún no se ha probado con proveedores reales, solo con servidores simulados.
@@ -109,7 +120,7 @@ Aún no se ha probado con proveedores reales, solo con servidores simulados.
 - [x] Limpieza con Papelera, comandos oficiales y registro
 - [x] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
 - [x] Explicaciones con IA para lo desconocido, con el proveedor que elijas
-- [ ] Historial, chat y archivos duplicados
+- [x] Historial, chat y archivos duplicados
 - [ ] Instalador
 
 ## Licencia
