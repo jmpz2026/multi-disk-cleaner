@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, asError, type AiOffer, type AiProvider, type AiResult, type AiSettings, type ApiError } from "./api";
 import { errorText, formatCost, useTexts } from "./i18n";
 import { Icon } from "./icons";
@@ -152,6 +152,9 @@ function Setup({ settings, save: label, onSaved, onClose }: { settings: AiSettin
   const [agreed, setAgreed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  /** What the list of models was asked with. It changes when a field is left, not on every letter. */
+  const [asked, setAsked] = useState({ url: first.base_url, key: "", again: 0 });
+  const [list, setList] = useState<{ ids?: string[]; error?: ApiError } | null>(null);
 
   const server = serverOf(url);
   const local = isLocal(server);
@@ -159,14 +162,39 @@ function Setup({ settings, save: label, onSaved, onClose }: { settings: AiSettin
   const same = server === now.server;
   const hasKey = same && now.has_key;
   const notice = !!server && !local && !(same && now.accepted);
-  const ready = !!server && !!model.trim() && (!notice || agreed === server);
+  /** Whether the list was asked with what is written now. */
+  const fresh = asked.url === url && asked.key === key.trim();
+  const canAsk = !!server && (local || hasKey || !!key.trim());
+  const found = fresh && canAsk ? list : null;
+  const options = found?.ids ?? now.models;
+  const offered = options.includes(model);
+  const ready = !!server && offered && (!notice || agreed === server);
 
+  useEffect(() => {
+    setList(null);
+    if (!canAsk || !fresh) return;
+    let old = false;
+    api.aiModels(now.id, asked.url, asked.key || null).then((ids) => old || setList({ ids }), (x) => old || setList({ error: asError(x) }));
+    return () => { old = true; };
+    // Only what the user left written, not every change of the form.
+  }, [now.id, asked]);
+
+  function look() {
+    if (!fresh) setAsked({ url, key: key.trim(), again: 0 });
+  }
+  /** Enter asks for the models before it can save. */
+  function enter(e: KeyboardEvent) {
+    if (e.key !== "Enter" || fresh) return;
+    e.preventDefault();
+    look();
+  }
   function choose(id: string) {
     const p = settings.providers.find((x) => x.id === id)!;
     setNow(p);
     setUrl(p.base_url);
     setModel(p.model);
     setKey("");
+    setAsked({ url: p.base_url, key: "", again: 0 });
     setForget(false);
     setAgreed(null);
     setError(null);
@@ -195,15 +223,27 @@ function Setup({ settings, save: label, onSaved, onClose }: { settings: AiSettin
         </label>
         {!now.fixed_url && (
           <label>{t.aiUrl}
-            <input value={url} spellCheck={false} placeholder="https://" onChange={(e) => { setUrl(e.target.value); setForget(false); }} />
+            <input value={url} spellCheck={false} placeholder="https://" onBlur={look} onKeyDown={enter} onChange={(e) => { setUrl(e.target.value); setForget(false); }} />
           </label>
         )}
         <label>{t.aiModel}
-          <input value={model} spellCheck={false} list="ai-models" onChange={(e) => setModel(e.target.value)} />
-          <datalist id="ai-models">{now.models.map((m) => <option key={m} value={m} />)}</datalist>
+          <select className="btn" value={offered ? model : ""} disabled={!options.length} onChange={(e) => setModel(e.target.value)}>
+            {!offered && <option value="" disabled>{options.length || found?.error ? t.aiPick : !server ? t.aiNeedUrl : !canAsk ? t.aiNeedKey : t.aiLoading}</option>}
+            {options.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
         </label>
+        {found?.ids && model && !offered && <p role="status">{t.aiGone(model)}</p>}
+        {found?.error && (
+          <div className="warn" role="alert">
+            <Icon name="warn" />
+            <div>
+              <p>{errorText(found.error, lang)}</p>
+              <button type="button" className="btn" onClick={() => setAsked({ ...asked, again: asked.again + 1 })}>{t.aiRetry}</button>
+            </div>
+          </div>
+        )}
         <label>{local ? t.aiKeyOptional : t.aiKey}
-          <input type="password" autoComplete="off" value={key} disabled={forget} placeholder={hasKey ? t.aiKeySaved : ""} onChange={(e) => setKey(e.target.value)} />
+          <input type="password" autoComplete="off" value={key} disabled={forget} placeholder={hasKey ? t.aiKeySaved : ""} onBlur={look} onKeyDown={enter} onChange={(e) => setKey(e.target.value)} />
         </label>
         <p>{t.aiKeyPlace}</p>
         {hasKey && <label className="tick"><input type="checkbox" checked={forget} onChange={(e) => setForget(e.target.checked)} />{t.aiForget}</label>}
@@ -212,7 +252,7 @@ function Setup({ settings, save: label, onSaved, onClose }: { settings: AiSettin
             <Icon name="warn" />
             <div>
               <p>{t.aiNotice(server)}</p>
-              {model.trim() === "claude-opus-5-6" && <p>{t.aiRetention}</p>}
+              {model === "claude-opus-5-6" && <p>{t.aiRetention}</p>}
               <label className="tick"><input type="checkbox" checked={agreed === server} onChange={(e) => setAgreed(e.target.checked ? server : null)} />{t.aiAgree}</label>
             </div>
           </div>

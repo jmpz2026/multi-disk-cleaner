@@ -26,6 +26,7 @@ def chat(body):
 class FakeAI(http.server.BaseHTTPRequestHandler):
     """Stands in for a provider on this computer."""
     def log_message(self, *a): pass
+    def do_GET(self): self.send({"data": [{"id": "prueba"}, {"id": "otro"}, {"id": "text-embedding-x"}]} if self.path == "/v1/models" else {})
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"]))); 
         if "tools" in body: return self.reply(chat(body))
@@ -34,7 +35,9 @@ class FakeAI(http.server.BaseHTTPRequestHandler):
         said.append(dict(said[0], id=0))
         self.reply({"content": json.dumps({"folders": said})})
     def reply(self, message):
-        out = json.dumps({"choices": [{"finish_reason": "stop", "message": message}], "usage": {"prompt_tokens": 70, "completion_tokens": 30}}).encode()
+        self.send({"choices": [{"finish_reason": "stop", "message": message}], "usage": {"prompt_tokens": 70, "completion_tokens": 30}})
+    def send(self, body):
+        out = json.dumps(body).encode()
         self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
 ai = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeAI); threading.Thread(target=ai.serve_forever, daemon=True).start()
 data = pathlib.Path(tempfile.mkdtemp(prefix="mdc-e2e-data-"))
@@ -68,9 +71,10 @@ try:
         check("built-in Tauri commands denied", plug == "denied", plug)
         px = pg.evaluate("()=>{const c=document.querySelector('canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;const s=new Set();for(let i=0;i<d.length;i+=400)s.add(d[i]+','+d[i+1]+','+d[i+2]);return s.size}")
         check("treemap drawn", px > 5, px)
-        pg.get_by_role("button", name="Explicar carpetas sin clasificar").click(); pg.locator("dialog select").wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "ai-setup.png"))
+        pg.get_by_role("button", name="Explicar carpetas sin clasificar").click(); pg.get_by_role("combobox", name="Proveedor").wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "ai-setup.png"))
         check("claude needs consent", pg.get_by_role("button", name="Guardar y ver el costo").is_disabled())
-        pg.locator("dialog select").select_option("custom"); pg.get_by_label("Dirección del servidor").fill(f"http://127.0.0.1:{ai.server_port}/v1"); pg.locator("dialog input[list]").fill("prueba")
+        pg.get_by_role("combobox", name="Proveedor").select_option("custom"); pg.get_by_label("Dirección del servidor").fill(f"http://127.0.0.1:{ai.server_port}/v1"); pg.get_by_label("Dirección del servidor").press("Tab"); model = pg.get_by_role("combobox", name="Modelo"); model.locator("option", has_text="prueba").wait_for(state="attached")
+        check("models come from the server", model.locator("option:not([disabled])").all_inner_texts() == ["otro", "prueba"]); model.select_option("prueba"); pg.screenshot(path=str(shots / "ai-models.png"))
         pg.get_by_role("button", name="Guardar y ver el costo").click(); pg.get_by_role("button", name="Analizar").wait_for(); pg.screenshot(path=str(shots / "ai-cost.png"))
         check("nothing sent before the button", not asked)
         pg.get_by_role("button", name="Analizar").click(); pg.get_by_text("1 carpeta explicada").wait_for(); pg.screenshot(path=str(shots / "ai-done.png"))

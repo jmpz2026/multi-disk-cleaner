@@ -11,6 +11,8 @@ use std::time::Duration;
 /// A model on this computer can be slow.
 const PATIENCE: Duration = Duration::from_secs(600);
 const CONNECT: Duration = Duration::from_secs(15);
+/// The list of models is short, and the user is waiting for it.
+const LIST: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -192,6 +194,50 @@ pub(crate) async fn post(client: &reqwest::Client, url: &str, key: Option<&str>,
         }
         return r.json().await.map_err(|e| if e.is_timeout() { Error::Timeout } else { Error::BadAnswer }.into());
     }
+}
+
+/// Parts of the names that OpenAI gives to models that cannot chat.
+const NOT_CHAT: &[&str] = &["whisper", "tts", "dall-e", "image", "audio", "realtime", "transcribe", "moderation", "sora", "babbage", "davinci"];
+
+/// The models that the server offers. Only the key is sent. The model of the target is not used.
+pub async fn models(t: &Target, key: Option<&str>) -> Result<Vec<String>, Error> {
+    let url = t.url().ok_or(Error::BadUrl)?;
+    let key = key.map(str::trim).filter(|k| !k.is_empty());
+    if key.is_none() && !t.local() {
+        return Err(Error::NoKey);
+    }
+    let base = url.as_str().trim_end_matches('/');
+    // A redirect could take the key somewhere else.
+    let client = reqwest::Client::builder().redirect(Policy::none()).timeout(LIST).connect_timeout(CONNECT);
+    let client = client.build().map_err(|_| Error::Unreachable)?;
+    let r = match t.kind {
+        Kind::Claude => client.get(format!("{base}/v1/models?limit=1000")).header("anthropic-version", "2023-06-01").header("x-api-key", key.unwrap_or_default()),
+        Kind::OpenAi => client.get(format!("{base}/models")),
+    };
+    let r = match key {
+        Some(k) if t.kind == Kind::OpenAi => r.bearer_auth(k),
+        _ => r,
+    };
+    let failed = |e: reqwest::Error| if e.is_timeout() { Error::Timeout } else if e.is_builder() { Error::BadKey } else { Error::Unreachable };
+    let r = r.send().await.map_err(failed)?;
+    match r.status().as_u16() {
+        200..=299 => {}
+        404 | 405 => return Err(Error::NoModels),
+        s => return Err(by_status(s)),
+    }
+    let list: Value = r.json().await.map_err(|e| if e.is_timeout() { Error::Timeout } else { Error::NoModels })?;
+    let openai = t.server().as_deref() == Some("https://api.openai.com");
+    let chats = |id: &str| !id.is_empty() && !id.contains("embed") && !(openai && NOT_CHAT.iter().any(|n| id.contains(n)));
+    let mut ids: Vec<String> = list["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).filter(|id| chats(id)).map(str::to_string).collect();
+    // Claude gives the newest first.
+    if t.kind == Kind::OpenAi {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    if ids.is_empty() {
+        return Err(Error::NoModels);
+    }
+    Ok(ids)
 }
 
 async fn openai(client: &reqwest::Client, url: &str, model: &str, key: Option<&str>, system: &str, user: &str) -> Reply {

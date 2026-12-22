@@ -59,6 +59,7 @@ beforeEach(() => {
       ],
     }),
     ai_settings: () => aiSettings(null),
+    ai_models: () => ["claude-opus-5-6", "claude-new"],
     ai_save: (a) => aiSettings((a.change as { provider: string }).provider),
     ai_estimate: () => ({ server: "https://api.anthropic.com", model: "claude-opus-5-6", local: false, folders: 3, size: 3 * GIB, cached: 1, estimate: { usage: { input: 900, output: 400 }, cost: 0.0116 } }),
     ai_analyze: () => ({ explained: 2, from_cache: 1, unanswered: 1, usage: { input: 800, output: 300 }, cost: 0.0092, cancelled: false, error: null }),
@@ -201,15 +202,25 @@ test("changing the server asks for permission again", async () => {
   fireEvent.change(await within(dialog).findByLabelText("Proveedor"), { target: { value: "custom" } });
   const save = within(dialog).getByRole("button", { name: "Guardar y ver el costo" }) as HTMLButtonElement;
   const url = within(dialog).getByLabelText("Dirección del servidor");
+  const go = async (server: string) => {
+    fireEvent.change(url, { target: { value: server } });
+    fireEvent.blur(url);
+    await within(dialog).findByRole("option", { name: "m" });
+  };
+  answers.ai_models = () => ["m"];
+  await go("http://localhost:11434/v1");
+  expect(save.disabled).toBe(true);
   fireEvent.change(within(dialog).getByLabelText("Modelo"), { target: { value: "m" } });
-  fireEvent.change(url, { target: { value: "http://localhost:11434/v1" } });
   expect(save.disabled).toBe(false);
-  fireEvent.change(url, { target: { value: "https://a.example/v1" } });
+  fireEvent.change(within(dialog).getByLabelText(/^Clave de API/), { target: { value: "sk-1" } });
+  await go("https://a.example/v1");
   expect(save.disabled).toBe(true);
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /Acepto/ }));
   expect(save.disabled).toBe(false);
-  fireEvent.change(url, { target: { value: "https://b.example/v1" } });
+  await go("https://b.example/v1");
   expect(save.disabled).toBe(true);
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: /Acepto/ }));
+  expect(save.disabled).toBe(false);
 });
 
 test("English shows no Spanish text", async () => {
@@ -358,18 +369,59 @@ test("an answer arrives behind another view, and a failed question goes back to 
   expect(box().disabled).toBe(true);
 });
 
+test("the model is chosen from the list of the provider", async () => {
+  await scanned();
+  fireEvent.click(await screen.findByRole("button", { name: "Explicar carpetas sin clasificar" }));
+  const dialog = await screen.findByRole("dialog");
+  const model = (await within(dialog).findByLabelText("Modelo")) as HTMLSelectElement;
+  const names = () => [...model.options].map((o) => o.text);
+  const key = within(dialog).getByLabelText("Clave de API");
+  expect(model.tagName).toBe("SELECT");
+  // Without a key nothing is asked, and the known models are there.
+  expect(names()).toEqual(["claude-opus-5-6"]);
+  fireEvent.change(key, { target: { value: "sk-1" } });
+  expect(last("ai_models")).toBeUndefined();
+  fireEvent.blur(key);
+  await within(dialog).findByRole("option", { name: "claude-new" });
+  expect(last("ai_models")).toEqual({ provider: "claude", baseUrl: "https://api.anthropic.com", key: "sk-1" });
+  // The chosen model is no longer offered.
+  answers.ai_models = () => ["claude-new"];
+  fireEvent.change(key, { target: { value: "sk-2" } });
+  fireEvent.blur(key);
+  await within(dialog).findByText(/ya no ofrece claude-opus-5-6/);
+  expect(model.value).toBe("");
+  // A failure is told, and it can be tried again.
+  answers.ai_models = () => { throw { code: "no-models" }; };
+  fireEvent.change(within(dialog).getByLabelText("Proveedor"), { target: { value: "custom" } });
+  expect(model.disabled).toBe(true);
+  expect(names()).toEqual(["Escribe la dirección para ver los modelos"]);
+  const url = within(dialog).getByLabelText("Dirección del servidor");
+  fireEvent.change(url, { target: { value: "http://localhost:1/v1" } });
+  fireEvent.keyDown(url, { key: "Enter" });
+  await within(dialog).findByText("El servidor no dio una lista de modelos.");
+  expect((within(dialog).getByRole("button", { name: "Guardar y ver el costo" }) as HTMLButtonElement).disabled).toBe(true);
+  answers.ai_models = () => ["m"];
+  fireEvent.click(within(dialog).getByRole("button", { name: "Reintentar" }));
+  await within(dialog).findByRole("option", { name: "m" });
+  expect(last("ai_models")).toEqual({ provider: "custom", baseUrl: "http://localhost:1/v1", key: null });
+});
+
 test("without a provider the chat asks for one, and another model starts another conversation", async () => {
   let status: () => object = () => { throw { code: "bad-url" }; };
   answers.chat_status = () => status();
   answers.chat_ask = () => said("primera");
+  answers.ai_models = () => ["m", "otro"];
   await scanned();
   fireEvent.click(button("Chat"));
   fireEvent.click(await screen.findByRole("button", { name: "Elige el proveedor de IA" }));
   const setUp = async (model: string) => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(await within(dialog).findByLabelText("Proveedor"), { target: { value: "custom" } });
+    const url = within(dialog).getByLabelText("Dirección del servidor");
+    fireEvent.change(url, { target: { value: "http://localhost:1/v1" } });
+    fireEvent.blur(url);
+    await within(dialog).findByRole("option", { name: model });
     fireEvent.change(within(dialog).getByLabelText("Modelo"), { target: { value: model } });
-    fireEvent.change(within(dialog).getByLabelText("Dirección del servidor"), { target: { value: "http://localhost:1/v1" } });
     status = () => chatStatus(true, model);
     fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

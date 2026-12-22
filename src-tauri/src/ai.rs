@@ -213,6 +213,28 @@ pub async fn ai_settings(app: State<'_, App>) -> Result<Settings, Fail> {
     work(move || view(&*ai.db()?)).await
 }
 
+/// The models to choose from. Sends the key, but no paths, so it does not need the notice accepted.
+/// Without a key it uses the one saved for that same server.
+#[tauri::command]
+pub async fn ai_models(provider: String, base_url: String, key: Option<String>) -> Result<Vec<String>, Fail> {
+    let p = PRESETS.iter().find(|p| p.id == provider).ok_or(Error::NotFound)?;
+    let base_url = if p.kind == Kind::Claude { p.base_url.into() } else { base_url };
+    let t = Target { kind: p.kind, base_url, model: String::new() };
+    let server = t.server().ok_or(mdc_ai::Error::BadUrl)?;
+    let key = match key.filter(|k| !k.trim().is_empty()) {
+        Some(k) => Some(k),
+        None => work(move || Ok(keys().get(&server)?)).await?,
+    };
+    let ids = mdc_ai::models(&t, key.as_deref()).await?;
+    Ok(if p.kind == Kind::Claude { short_names(p.models, ids) } else { ids })
+}
+
+/// Claude can list a model only by its dated name. The short names also work, and their price is known.
+fn short_names(known: &[&str], ids: Vec<String>) -> Vec<String> {
+    let dated = |id: &str| known.iter().any(|k| id.strip_prefix(k).is_some_and(|r| r.is_empty() || r.starts_with("-20")));
+    known.iter().map(|k| k.to_string()).chain(ids.into_iter().filter(|id| !dated(id))).collect()
+}
+
 #[derive(Deserialize)]
 pub struct Change {
     provider: String,
@@ -494,4 +516,15 @@ pub async fn chat_ask(
     // Without its answer a proposal has no explanation.
     let proposed = if said.text.is_empty() { Vec::new() } else { look.proposed.into_inner().unwrap() };
     Ok(ChatAnswer { text: said.text, looked: said.looked, proposed, usage, cost, cancelled: said.cancelled, error: said.error })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_names;
+
+    #[test]
+    fn a_dated_name_does_not_repeat_a_known_model() {
+        let ids = ["claude-new-6", "claude-haiku-5-5-20261001", "claude-opus-5-6"].map(String::from).to_vec();
+        assert_eq!(short_names(&["claude-opus-5-6", "claude-haiku-5-5"], ids), ["claude-opus-5-6", "claude-haiku-5-5", "claude-new-6"]);
+    }
 }

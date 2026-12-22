@@ -40,6 +40,7 @@ fn main() {
             commands::cancel_duplicates,
             commands::duplicates,
             ai::ai_settings,
+            ai::ai_models,
             ai::ai_save,
             ai::ai_estimate,
             ai::ai_analyze,

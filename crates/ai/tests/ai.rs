@@ -43,7 +43,7 @@ async fn server(replies: Vec<(u16, &'static str, Value)>) -> (String, Seen) {
                 let head = String::from_utf8_lossy(&raw[..at]).to_lowercase();
                 let len = head.lines().find_map(|l| l.strip_prefix("content-length: ")).map_or(0, |v| v.trim().parse().unwrap());
                 if raw.len() >= at + 4 + len {
-                    break (head, serde_json::from_slice(&raw[at + 4..]).unwrap());
+                    break (head, if len == 0 { Value::Null } else { serde_json::from_slice(&raw[at + 4..]).unwrap() });
                 }
             };
             log.lock().unwrap().push((head, body));
@@ -218,6 +218,35 @@ async fn claude_refusals_and_cuts_are_not_answers() {
         let o = run(Kind::Claude, &url, &[folder(1)]).await;
         assert_eq!((o.error, o.advice.len(), seen.lock().unwrap().len()), (Some(error), 0, 1));
     }
+}
+
+#[tokio::test]
+async fn the_list_of_models_sends_only_the_key() {
+    let list = json!({"data": [{"id": "z"}, {"id": "text-embedding-1"}, {"id": "a"}, {"id": "z"}, {"no": 1}]});
+    let (url, seen) = server(vec![(200, "", list.clone())]).await;
+    assert_eq!(models(&target(Kind::OpenAi, &format!("{url}/v1/")), Some(" sk-secret ")).await.unwrap(), ["a", "z"]);
+    let (head, body) = seen.lock().unwrap()[0].clone();
+    assert!(head.starts_with("get /v1/models http") && head.contains("authorization: bearer sk-secret"));
+    assert_eq!(body, Value::Null);
+
+    let (url, seen) = server(vec![(200, "", json!({"data": [{"id": "new"}, {"id": "a-old"}]}))]).await;
+    assert_eq!(models(&target(Kind::Claude, &url), Some("sk-secret")).await.unwrap(), ["new", "a-old"]);
+    let head = seen.lock().unwrap()[0].0.clone();
+    assert!(head.starts_with("get /v1/models?") && head.contains("x-api-key: sk-secret") && head.contains("anthropic-version: ") && !head.contains("authorization"));
+}
+
+#[tokio::test]
+async fn a_list_of_models_that_fails_says_why() {
+    for (status, body, error) in [(401, json!({}), Error::BadKey), (404, json!({}), Error::NoModels), (200, json!({"data": []}), Error::NoModels), (200, json!("x"), Error::NoModels)] {
+        let (url, _) = server(vec![(status, "", body)]).await;
+        assert_eq!(models(&target(Kind::OpenAi, &url), None).await, Err(error));
+    }
+    assert_eq!(models(&target(Kind::OpenAi, "https://a.example"), None).await, Err(Error::NoKey));
+    let (other, seen) = server(vec![(200, "", json!({"data": [{"id": "a"}]}))]).await;
+    let to: &'static str = format!("location: {other}/models\r\n").leak();
+    let (url, _) = server(vec![(307, to, json!({}))]).await;
+    assert_eq!(models(&target(Kind::OpenAi, &url), Some("sk-secret")).await, Err(Error::Http(307)));
+    assert!(seen.lock().unwrap().is_empty());
 }
 
 #[test]

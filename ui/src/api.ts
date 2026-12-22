@@ -105,6 +105,8 @@ export const api = {
   cancelDuplicates: () => invoke<void>("cancel_duplicates"),
   duplicates: (scan: number, offset: number, limit: number) => invoke<Duplicates | null>("duplicates", { scan, offset, limit }),
   aiSettings: () => invoke<AiSettings>("ai_settings"),
+  /** Without a key, Rust uses the one saved for that server. */
+  aiModels: (provider: string, baseUrl: string, key: string | null) => invoke<string[]>("ai_models", { provider, baseUrl, key }),
   aiSave: (change: AiChange) => invoke<AiSettings>("ai_save", { change }),
   aiEstimate: (scan: number, lang: "es" | "en") => invoke<AiOffer>("ai_estimate", { scan, lang }),
   aiAnalyze: (scan: number, lang: "es" | "en", server: string, model: string) => invoke<AiResult>("ai_analyze", { scan, lang, server, model }),
