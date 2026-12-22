@@ -244,3 +244,47 @@ fn names_travel_to_the_interface_as_agreed() {
     assert_eq!(serde_json::to_string(&Verdict::Safe).unwrap(), r#""safe""#);
     assert_eq!(serde_json::to_string(&Outcome::Skipped(Reason::BinFull)).unwrap(), r#"{"skipped":"bin-full"}"#);
 }
+
+#[test]
+fn changes_point_to_the_folder_that_caused_them() {
+    const KIB: usize = 1024;
+    let d = Dir::new();
+    let put = |rel: &str, kib: usize| {
+        let p = d.0.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, vec![1u8; kib * KIB]).unwrap();
+    };
+    put("a/deep/er/grows.bin", 400);
+    put("a/loose/x.bin", 200);
+    put("same/x.bin", 300);
+    put("old/inner/x.bin", 500);
+    put("small/x.bin", 20);
+    put("less/x.bin", 900);
+    let (kept, least) = (100 * KIB as u64, 60 * KIB as u64);
+    let past = d.session().large_folders(kept);
+    assert_eq!(past[0].0, d.0.display().to_string());
+    assert!(!past.iter().any(|(p, _)| p.ends_with("small")));
+
+    let same = d.session().changes(&past, kept, least);
+    assert!(same.rows.is_empty() && same.before == same.after);
+
+    put("a/deep/er/grows.bin", 1400);
+    put("new/inner/x.bin", 800);
+    put("small/x.bin", 130); // Over the limit now, but its change can be tiny.
+    put("less/x.bin", 40); // Under the limit now, but still there.
+    fs::remove_dir_all(d.0.join("old")).unwrap();
+    let s = d.session();
+    let c = s.changes(&past.iter().map(|(p, n)| (p.to_uppercase(), *n)).collect::<Vec<_>>(), kept, least);
+    let rows: Vec<_> = c.rows.iter().map(|r| (r.kind, r.path.to_lowercase())).collect();
+    let at = |rel: &str| d.0.join(rel).display().to_string().to_lowercase();
+    use mdc_session::changes::Kind::*;
+    assert_eq!(rows, [(Grown, at("a\\deep\\er")), (Shrunk, at("less")), (New, at("new")), (Gone, at("old"))]);
+    assert_eq!(s.detail(c.rows[0].id.unwrap()).unwrap().path.to_lowercase(), rows[0].1);
+    assert_eq!((c.rows[2].before, c.rows[3].id, c.rows[3].after, c.hidden), (None, None, 0, 0));
+
+    // Files directly inside a folder are its own change.
+    put("a/loose.bin", 700);
+    let c = d.session().changes(&s.large_folders(kept), kept, least);
+    assert_eq!(c.rows.len(), 1);
+    assert_eq!(c.rows[0].path, d.0.join("a").display().to_string());
+}

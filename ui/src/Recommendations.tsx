@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Advised, type Group, type Item, type Page, type Verdict } from "./api";
 import { useTexts } from "./i18n";
 import { AdviceText, Chip, Icon, PathText } from "./icons";
@@ -7,11 +7,11 @@ import { AI_RULE, markCommand, markedSize, markGroup, markOne, noMarks, type Mar
 const verdicts: Verdict[] = ["safe", "review", "keep"];
 
 type Props = {
-  scan: number; marks: Marks; onMarks: (f: (m: Marks) => Marks) => void; onSelect: (id: number) => void;
+  scan: number; tabs: ReactNode; marks: Marks; onMarks: (f: (m: Marks) => Marks) => void; onSelect: (id: number) => void;
   onReview: () => void; answers: number; onAskAi: () => void; busy: boolean; onHide: () => void; onError: (e: unknown) => void;
 };
 
-export function Recommendations({ scan, marks, onMarks, onSelect, onReview, answers, onAskAi, busy, onHide, onError }: Props) {
+export function Recommendations({ scan, tabs, marks, onMarks, onSelect, onReview, answers, onAskAi, busy, onHide, onError }: Props) {
   const { t, size } = useTexts();
   const [groups, setGroups] = useState<Group[] | null>(null);
   useEffect(() => {
@@ -43,13 +43,8 @@ export function Recommendations({ scan, marks, onMarks, onSelect, onReview, answ
   return (
     <section className="pane">
       <div className="ph">
-        <h2>{t.recs}</h2>
+        {tabs}
         <span className="grow" />
-        {any ? (
-          <button className="link" onClick={() => onMarks(() => noMarks)}>{t.unmark}</button>
-        ) : (
-          groups?.some((g) => g.verdict === "safe") && <button className="link" onClick={() => markSafe().catch(onError)}>{t.markSafe}</button>
-        )}
         <button className="btn icon" title={t.hideRecs} aria-label={t.hideRecs} onClick={onHide}><Icon name="right" /></button>
       </div>
       <div className="scroll">
@@ -98,6 +93,11 @@ export function Recommendations({ scan, marks, onMarks, onSelect, onReview, answ
         )}
       </div>
       <div className="foot">
+        {any ? (
+          <button className="link" onClick={() => onMarks(() => noMarks)}>{t.unmark}</button>
+        ) : (
+          groups?.some((g) => g.verdict === "safe") && <button className="link" onClick={() => markSafe().catch(onError)}>{t.markSafe}</button>
+        )}
         <button className="btn main" disabled={!any || busy} onClick={onReview}>{!any ? t.nothing : total ? t.clean(size(total)) : t.reviewClean}</button>
         <p>{t.binNote}</p>
       </div>

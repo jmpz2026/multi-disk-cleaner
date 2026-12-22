@@ -1,4 +1,6 @@
-//! Settings and the cache of AI answers in SQLite, and API keys in the Windows Credential Manager.
+//! Settings, the cache of AI answers and past scans in SQLite, and API keys in the Windows Credential Manager.
+
+pub mod history;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -21,6 +23,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS ai_cache(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;",
         )
         .map_err(text)?;
+        c.execute_batch(history::TABLES).map_err(text)?;
         Ok(Db(Mutex::new(c)))
     }
 

@@ -38,6 +38,12 @@ export type Group = {
   rule: string; verdict: Verdict; text: RuleText; external: boolean; size: number; count: number; command: CommandInfo | null;
 };
 export type Item = { id: number; path: string; size: number; idle_days: number | null; synced: boolean; cloud: boolean };
+export type History = { past: { id: number; at: number; fast: boolean }[]; error: string | null };
+export type ChangeKind = "grown" | "new" | "shrunk" | "gone";
+export type Changes = {
+  before: number; after: number; hidden: number;
+  rows: { id: number | null; path: string; kind: ChangeKind; before: number | null; after: number }[];
+};
 export type Reason = string | Record<string, string>;
 export type PlanView = {
   token: number;
@@ -84,6 +90,9 @@ export const api = {
   cancelClean: () => invoke<void>("cancel_clean"),
   openBin: () => invoke<boolean>("open_bin"),
   reveal: (scan: number, id: number) => invoke<boolean>("reveal", { scan, id }),
+  history: (scan: number) => invoke<History>("history", { scan }),
+  changes: (scan: number, past: number) => invoke<Changes>("changes", { scan, past }),
+  clearHistory: () => invoke<void>("clear_history"),
   aiSettings: () => invoke<AiSettings>("ai_settings"),
   aiSave: (change: AiChange) => invoke<AiSettings>("ai_save", { change }),
   aiEstimate: (scan: number, lang: "es" | "en") => invoke<AiOffer>("ai_estimate", { scan, lang }),

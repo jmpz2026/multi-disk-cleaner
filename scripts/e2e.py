@@ -45,7 +45,7 @@ try:
         pg = b.contexts[0].pages[0]; pg.set_default_timeout(8000); errs = []
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.wait_for_selector(".over h2"); pg.reload(); pg.wait_for_selector(".over h2")
-        if pg.locator(".tab", has_text="ES").get_attribute("aria-pressed") != "true": pg.locator(".tab", has_text="ES").click()
+        if pg.locator(".bar .tab", has_text="ES").get_attribute("aria-pressed") != "true": pg.locator(".bar .tab", has_text="ES").click()
         pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "start.png"))
         t = time.time(); pg.get_by_role("button", name="Escaneo normal").click(); pg.wait_for_selector(".group"); print("scan+rules s", round(time.time() - t, 2))
         pg.wait_for_timeout(700); pg.screenshot(path=str(shots / "done.png"))
@@ -85,9 +85,21 @@ try:
         pg.get_by_role("button", name="Cerrar", exact=True).click(); pg.wait_for_timeout(700); pg.screenshot(path=str(shots / "after.png"))
         check("one of each panel", pg.locator("main > .pane").count() == 3 and pg.get_by_role("tree").count() == 1)
         check("view updated", pg.get_by_text("Limpiaste elementos").count() == 1 and pg.locator(".it", has_text=".venv").count() == 0)
-        pg.locator(".tab", has_text="EN").click(); [pg.get_by_role("button", name=re.compile("theme")).click() for _ in range(1) if pg.evaluate("document.documentElement.dataset.theme") != "dark"]; pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "after-en-dark.png"))
+        pg.locator(".bar .tab", has_text="EN").click(); [pg.get_by_role("button", name=re.compile("theme")).click() for _ in range(1) if pg.evaluate("document.documentElement.dataset.theme") != "dark"]; pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "after-en-dark.png"))
+        pg.locator(".bar .tab", has_text="ES").click(); pg.get_by_role("button", name="Cambios").click(); pg.get_by_text("No hay un escaneo anterior").wait_for()
+        put("video/nuevo/otro.mp4", 70 * 2**20); put("video/viaje.mp4", 30 * 2**20)
+        pg.get_by_role("button", name="Escanear otra vez").click(); pg.locator(".it.change").first.wait_for(); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "changes-new.png"))
+        rows = pg.locator(".it.change").all_inner_texts()
+        check("a folder that was too small to remember is new, once", len(rows) == 1 and rows[0].split()[-2:] == ["100", "MiB"], rows)
+        put("video/nuevo/mas.mp4", 20 * 2**20)
+        pg.get_by_role("button", name="Escanear otra vez").click(); pg.get_by_text("Crecieron").wait_for(); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "changes.png"))
+        rows = pg.locator(".it.change").all_inner_texts()
+        check("growth is shown only where it happened", len(rows) == 1 and "nuevo" in rows[0] and "+20" in rows[0], rows)
+        pg.locator("button.it.change").first.click(); pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "changes-selected.png"))
+        pg.get_by_role("button", name="Borrar historial").click(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "changes-clear.png")); pg.get_by_role("button", name="Borrar historial").click()
+        pg.get_by_text("No hay un escaneo anterior").wait_for()
         check("no page errors", not errs, errs)
-        pg.locator(".tab", has_text="ES").click(); pg.evaluate("localStorage.clear()")
+        pg.locator(".bar .tab", has_text="ES").click(); pg.evaluate("localStorage.clear()")
     lines = []
     for f in log.glob("*"):
         with open(f, "rb") as h: h.seek(logs_before.get(f, 0)); lines += [json.loads(x) for x in h.read().decode().splitlines() if x.strip()]

@@ -48,6 +48,14 @@ beforeEach(() => {
       commands: (a.commands as string[]).map((c) => ({ line: c, warning: { es: "aviso", en: "warning" } })),
     }),
     ai_advice: () => [],
+    history: () => ({ past: [{ id: 4, at: 1_790_000_000, fast: true }, { id: 3, at: 1_780_000_000, fast: false }], error: null }),
+    changes: (a) => ({
+      before: 50 * GIB, after: 60 * GIB, hidden: 0,
+      rows: a.past === 3 ? [] : [
+        { id: 3, path: "C:\\a\\inner", kind: "grown", before: GIB, after: 3 * GIB },
+        { id: null, path: "C:\\<b>old</b>", kind: "gone", before: GIB, after: 0 },
+      ],
+    }),
     ai_settings: () => aiSettings(null),
     ai_save: (a) => aiSettings((a.change as { provider: string }).provider),
     ai_estimate: () => ({ server: "https://api.anthropic.com", model: "claude-opus-5-6", local: false, folders: 3, size: 3 * GIB, cached: 1, estimate: { usage: { input: 900, output: 400 }, cost: 0.0116 } }),
@@ -207,4 +215,41 @@ test("English shows no Spanish text", async () => {
   fireEvent.click(button("EN"));
   await screen.findByText("Recommendations");
   expect(document.body.textContent).not.toMatch(/Papelera|Escane|Carpetas|Seguro|Revisar/);
+});
+
+test("changes compare with the chosen scan and lead to the folder", async () => {
+  await scanned();
+  fireEvent.click(button("Cambios"));
+  fireEvent.click(await screen.findByRole("button", { name: /inner/ }));
+  expect(last("changes")).toEqual({ scan: 7, past: 4 });
+  await waitFor(() => expect(last("detail")?.id).toBe(3));
+  expect(screen.getByText("De 1,0 GiB a 3,0 GiB")).toBeTruthy();
+  expect(screen.getByText("+10,0 GiB")).toBeTruthy();
+  // What is gone cannot be opened, and its name is plain text.
+  expect(document.querySelector("div.it.change")?.textContent).toBe("<b>old</b>C:\\−1,0 GiB");
+  expect(screen.queryByText(/Un escaneo fue rápido/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Desde el escaneo del"), { target: { value: "3" } });
+  await screen.findByText(/Un escaneo fue rápido/);
+  await screen.findByText(/Ninguna carpeta cambió/);
+  expect(last("changes")).toEqual({ scan: 7, past: 3 });
+});
+
+test("the history is cleared only after a second click", async () => {
+  await scanned();
+  fireEvent.click(button("Cambios"));
+  fireEvent.click(await screen.findByRole("button", { name: "Borrar historial" }));
+  expect(screen.getByRole("alert").textContent).toContain("todas las unidades");
+  expect(last("clear_history")).toBeUndefined();
+  // The button under the pointer now is the harmless one.
+  expect([...document.querySelectorAll(".foot .btn")].map((b) => b.textContent)).toEqual(["Cancelar", "Borrar historial"]);
+  fireEvent.click(button("Borrar historial"));
+  await screen.findByText(/No hay un escaneo anterior/);
+  expect(last("clear_history")).toEqual({});
+});
+
+test("a scan that could not be saved says so", async () => {
+  answers.history = () => ({ past: [], error: "disk full" });
+  await scanned();
+  fireEvent.click(button("Cambios"));
+  await screen.findByText(/no se guardó en el historial. disk full/);
 });

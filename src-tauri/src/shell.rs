@@ -16,6 +16,8 @@ pub struct Volume {
     pub letter: char,
     pub label: String,
     pub format: String,
+    /// Tells apart two drives that use the same letter on different days.
+    pub serial: u32,
 }
 
 /// Fixed drives that are ready.
@@ -30,13 +32,14 @@ pub fn volumes() -> Vec<Volume> {
         let root = wide(&format!("{letter}:\\"));
         let root = PCWSTR(root.as_ptr());
         let (mut label, mut format) = ([0u16; 261], [0u16; 261]);
+        let mut serial = 0;
         let ready = unsafe {
             GetDriveTypeW(root) == DRIVE_FIXED
-                && GetVolumeInformationW(root, Some(&mut label), None, None, None, Some(&mut format)).is_ok()
+                && GetVolumeInformationW(root, Some(&mut label), Some(&mut serial), None, None, Some(&mut format)).is_ok()
         };
         if ready {
             let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]);
-            out.push(Volume { letter, label: text(&label), format: text(&format) });
+            out.push(Volume { letter, label: text(&label), format: text(&format), serial });
         }
     }
     out

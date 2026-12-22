@@ -4,7 +4,8 @@ Windows disk analyzer with rules and AI explanations. Rust workspace, GPL-3.0, w
 
 - `crates/scanner` reads the disk, `crates/rules` classifies and never deletes, `crates/cleaner` is the only crate that deletes.
 - `crates/session` answers the interface about one scan (paging, treemap, two-step cleaning) and has no window code. `src-tauri` only exposes it, and `ui` draws it.
-- `crates/ai` asks the providers and checks their answers, `crates/store` keeps settings, the AI cache and API keys. `src-tauri/src/ai.rs` joins them.
+- `crates/ai` asks the providers and checks their answers, `crates/store` keeps settings, the AI cache, past scans and API keys. `src-tauri/src/ai.rs` joins them.
+- The history keeps the last 20 scans of each drive (path plus volume serial), only with folders of 50 MiB or more. `crates/session/src/changes.rs` lists a change only in the folder that caused it, not in every folder above.
 - API keys and the privacy consent belong to a server address, not to a provider name. No key ever goes back to the interface, and AI errors carry no server text.
 - Change `VERSION` in `crates/ai/src/prompt.rs` when the prompt or its schema changes, or old cached answers stay. Prices in `price.rs` are a dated snapshot.
 - The interface sends scan, item and rule numbers or names, never paths to delete nor command lines. A cleanup needs the one-use token of the list the user saw.

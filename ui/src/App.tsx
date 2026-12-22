@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, asError, type ApiError, type Drive, type PlanView, type Summary } from "./api";
 import { AiDialog } from "./AiDialog";
+import { Changes } from "./Changes";
 import { CleanDialog } from "./CleanDialog";
 import { DiskStrip } from "./DiskStrip";
 import { FolderTree } from "./FolderTree";
@@ -41,6 +42,7 @@ export function App() {
   const [preparing, setPreparing] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [showRecs, setShowRecs] = useState(true);
+  const [side, setSide] = useState<"recs" | "changes">("recs");
   const t = texts[lang];
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export function App() {
     }
   }
 
+  const tabs = <Choice label={t.view} value={side} onChange={setSide} options={[["recs", t.recs], ["changes", t.changes]]} />;
   const ready = summary && !scanning;
   const columns = [showTree ? "" : "noL", showRecs ? "" : "noR"].join(" ").trim();
 
@@ -176,8 +179,12 @@ export function App() {
             <MapPane scan={summary.scan} version={version + answers} root={root} selected={selected} marks={marks} colorBy={colorBy}
               onColorBy={setColorBy} onSelect={setSelected} onRoot={setRoot} onError={fail}
               onShowTree={showTree ? null : () => setShowTree(true)} onShowRecs={showRecs ? null : () => setShowRecs(true)} />
-            {showRecs && (
-              <Recommendations key={`recs-${summary.scan}-${version}`} scan={summary.scan} marks={marks} onMarks={setMarks} onSelect={setSelected}
+            {showRecs && side === "changes" && (
+              <Changes key={`changes-${summary.scan}-${version}`} scan={summary.scan} fast={summary.fast} tabs={tabs} onSelect={setSelected}
+                onHide={() => setShowRecs(false)} onError={fail} />
+            )}
+            {showRecs && side === "recs" && (
+              <Recommendations key={`recs-${summary.scan}-${version}`} scan={summary.scan} tabs={tabs} marks={marks} onMarks={setMarks} onSelect={setSelected}
                 onReview={review} answers={answers} onAskAi={() => setAsking(true)} busy={preparing} onHide={() => setShowRecs(false)} onError={fail} />
             )}
           </>

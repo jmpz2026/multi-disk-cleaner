@@ -48,7 +48,8 @@ pub struct Ai {
 }
 
 impl Ai {
-    fn db(&self) -> Result<Arc<Db>, Fail> {
+    /// Also keeps the past scans.
+    pub fn db(&self) -> Result<Arc<Db>, Error> {
         let mut slot = self.db.lock().unwrap();
         if let Some(d) = &*slot {
             return Ok(d.clone());
@@ -56,11 +57,11 @@ impl Ai {
         let dir = match test_dir() {
             Some(d) => d,
             None => {
-                let log = Log::default_path(&env()?).ok_or_else(|| "no place for the settings".to_string())?;
+                let log = Log::default_path(&env()?).ok_or_else(|| Error::Other("no place for the settings".into()))?;
                 log.parent().map(PathBuf::from).unwrap_or_default()
             }
         };
-        let db = Arc::new(Db::open(&dir.join("data.sqlite"))?);
+        let db = Arc::new(Db::open(&dir.join("data.sqlite")).map_err(Error::Other)?);
         *slot = Some(db.clone());
         Ok(db)
     }

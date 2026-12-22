@@ -154,6 +154,11 @@ canvas:focus-visible{outline-offset:-2px}
 .pad{padding:12px;color:var(--ink2);margin:0}
 .gap{width:17px;flex:none}
 .ask{padding:0 12px 10px}
+.since{padding:4px 12px 10px} .since label{display:grid;gap:4px;color:var(--ink2);font-size:13px} .since select{color:var(--ink);font-size:14px;width:100%} .since p{margin:8px 0 0}
+.warn.inpane{margin:4px 12px 10px}
+.it.change{width:100%;padding-left:12px;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+button.it.change{cursor:pointer} button.it.change:hover{background:var(--hover)}
+.it.change:focus-visible{outline-offset:-2px} .it.change .num{white-space:nowrap} .it.change b{font-weight:600}
 .it.said{padding-left:12px;border-top:1px solid var(--line)}
 .advice p{margin:3px 0;color:var(--ink2)}
 .it .advice small,.detail .advice small{display:inline}

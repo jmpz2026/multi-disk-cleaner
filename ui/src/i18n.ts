@@ -8,7 +8,7 @@ const es = {
   theme: "Cambiar tema", language: "Idioma",
   safe: "Seguro", review: "Revisar", keep: "No tocar", none: "Sin clasificar", unseen: "Sin leer", free: "Libre", cut: "Marcado",
   folders: "Carpetas", hideFolders: "Ocultar carpetas", showFolders: "Mostrar carpetas",
-  hideRecs: "Ocultar recomendaciones", showRecs: "Mostrar recomendaciones", loading: "Cargando",
+  hideRecs: "Ocultar panel derecho", showRecs: "Mostrar panel derecho", loading: "Cargando",
   color: "Color", byVerdict: "Veredicto", byKind: "Tipo",
   programs: "Programas", media: "Fotos y vídeo", code: "Código y paquetes", other: "Otros",
   up: "Subir un nivel", small: "Elementos pequeños",
@@ -57,6 +57,16 @@ const es = {
   exit: (c: number | null) => (c === 0 ? "Terminó bien" : c === null ? "Detenido" : `Terminó con error ${c}`),
   freed: (s: string) => `${s} más de espacio libre`,
   noAccess: (n: number) => (n === 1 ? "1 carpeta sin acceso" : `${n} carpetas sin acceso`),
+  view: "Vista", changes: "Cambios", since: "Desde el escaneo del", inTotal: "En total:",
+  changeKinds: { grown: "Crecieron", new: "Nuevas, o con menos de 50 MiB antes", shrunk: "Se redujeron", gone: "Ya no están" },
+  otherMode: "Un escaneo fue rápido y el otro normal. El normal omite carpetas sin permiso, así que parte de la diferencia puede no ser real.",
+  noPast: "No hay un escaneo anterior de esta unidad para comparar. Los cambios aparecerán cuando la escanees otra vez.",
+  noChanges: "Ninguna carpeta cambió 10 MiB o más.", notSaved: "Este escaneo no se guardó en el historial.",
+  clearHistory: "Borrar historial", clearAsk: "Se olvidarán los escaneos guardados de todas las unidades. Tus archivos no se tocan.",
+  historyNote: "Se guardan en este equipo los últimos 20 escaneos por unidad, solo con carpetas de 50 MiB o más.",
+  nowTakes: (s: string) => `Ahora ocupa ${s}`,
+  fromTo: (a: string, b: string) => `De ${a} a ${b}`,
+  moreChanges: (n: number) => (n === 1 ? "Hay 1 cambio más pequeño." : `Hay ${n} cambios más pequeños.`),
   ai: "IA", aiSection: "Explicado por IA", aiSectionHint: "Puede equivocarse. Compruébalo tú.",
   aiExplain: "Explicar carpetas sin clasificar", aiAgain: "Explicar más",
   aiTitle: "Explicar carpetas con IA", aiSetup: "Elige el proveedor de IA", aiRunning: "Preguntando a la IA",
@@ -89,7 +99,7 @@ const en: Texts = {
   theme: "Change theme", language: "Language",
   safe: "Safe", review: "Review", keep: "Do not touch", none: "Unclassified", unseen: "Not read", free: "Free", cut: "Marked",
   folders: "Folders", hideFolders: "Hide folders", showFolders: "Show folders",
-  hideRecs: "Hide recommendations", showRecs: "Show recommendations", loading: "Loading",
+  hideRecs: "Hide right panel", showRecs: "Show right panel", loading: "Loading",
   color: "Color", byVerdict: "Verdict", byKind: "Type",
   programs: "Programs", media: "Photos and video", code: "Code and packages", other: "Other",
   up: "Go up one level", small: "Small items",
@@ -138,6 +148,16 @@ const en: Texts = {
   exit: (c) => (c === 0 ? "Finished" : c === null ? "Stopped" : `Finished with error ${c}`),
   freed: (s) => `${s} more free space`,
   noAccess: (n) => (n === 1 ? "1 folder without access" : `${n} folders without access`),
+  view: "View", changes: "Changes", since: "Since the scan of", inTotal: "In total:",
+  changeKinds: { grown: "Grew", new: "New, or under 50 MiB before", shrunk: "Shrank", gone: "No longer there" },
+  otherMode: "One scan was fast and the other normal. Normal skips folders without permission, so part of the difference may not be real.",
+  noPast: "There is no earlier scan of this drive to compare with. Changes will appear when you scan it again.",
+  noChanges: "No folder changed by 10 MiB or more.", notSaved: "This scan was not saved in the history.",
+  clearHistory: "Clear history", clearAsk: "The saved scans of every drive will be forgotten. Your files are not touched.",
+  historyNote: "The last 20 scans of each drive are kept on this computer, only with folders of 50 MiB or more.",
+  nowTakes: (s) => `Now takes ${s}`,
+  fromTo: (a, b) => `From ${a} to ${b}`,
+  moreChanges: (n) => (n === 1 ? "There is 1 smaller change." : `There are ${n} smaller changes.`),
   ai: "AI", aiSection: "Explained by AI", aiSectionHint: "It can be wrong. Check it yourself.",
   aiExplain: "Explain unclassified folders", aiAgain: "Explain more",
   aiTitle: "Explain folders with AI", aiSetup: "Choose the AI provider", aiRunning: "Asking the AI",
@@ -245,4 +265,9 @@ export const LangContext = createContext<Lang>("es");
 export function useTexts() {
   const lang = useContext(LangContext);
   return { t: texts[lang], lang, size: (n: number) => formatSize(n, lang), count: (n: number) => n.toLocaleString(lang) };
+}
+
+/** `at` is in seconds since 1970. */
+export function formatDate(at: number, lang: Lang): string {
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(at * 1000);
 }

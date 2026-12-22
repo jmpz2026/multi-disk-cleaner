@@ -6,8 +6,10 @@ use crate::shell;
 use mdc_cleaner::{bin, Log};
 use mdc_rules::{rule, winapp2, Env, Protected, RuleSet, Verdict};
 use mdc_scanner::{helper, walk, Progress};
+use mdc_session::changes::{Changes, KEPT, LEAST};
 use mdc_session::session::*;
 use mdc_session::{Error, Session, Store};
+use mdc_store::history::Past;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
@@ -28,6 +30,15 @@ struct Inner {
     cancel_clean: AtomicBool,
     cleaned: AtomicUsize,
     ai: Arc<Ai>,
+    saved: Mutex<Option<Saved>>,
+}
+
+/// How the current scan went into the history.
+#[derive(Clone)]
+struct Saved {
+    scan: u32,
+    drive: String,
+    id: Result<i64, String>,
 }
 
 impl App {
@@ -125,9 +136,7 @@ pub async fn scan(handle: AppHandle, app: State<'_, App>, letter: char, fast: bo
     blocking(move || {
         let _turn = Turn::take(&app)?;
         let letter = letter.to_ascii_uppercase();
-        if !shell::volumes().iter().any(|v| v.letter == letter) {
-            return Err(Error::NotFound);
-        }
+        let volume = shell::volumes().into_iter().find(|v| v.letter == letter).ok_or(Error::NotFound)?;
         // Its answers would be about the old scan.
         app.ai.cancel();
         let progress = Arc::new(Progress::default());
@@ -143,7 +152,20 @@ pub async fn scan(handle: AppHandle, app: State<'_, App>, letter: char, fast: bo
         if progress.cancel.load(SeqCst) {
             return Err(Error::Cancelled);
         }
-        Ok(app.store.put(session).summary())
+        let session = app.store.put(session);
+        let sum = session.summary();
+        let drive = format!("{:08X} {}", volume.serial, sum.root);
+        let past = Past { id: 0, at: unix as i64, fast, size: sum.size, free: sum.free };
+        // Without a history the scan is still good. The changes view tells the user.
+        let id = app.ai.db().and_then(|db| {
+            db.save_scan(&drive, &past, &session.large_folders(KEPT)).map_err(Error::Other)
+        });
+        let id = id.map_err(|e| match e {
+            Error::Other(s) => s,
+            e => format!("{e:?}"),
+        });
+        *app.saved.lock().unwrap() = Some(Saved { scan: sum.scan, drive, id });
+        Ok(sum)
     })
     .await
 }
@@ -258,4 +280,54 @@ pub async fn open_bin() -> Result<bool, Error> {
 #[tauri::command]
 pub async fn reveal(app: State<'_, App>, scan: u32, id: u32) -> Result<bool, Error> {
     ask(app, scan, move |s| Ok(shell::reveal(&s.path(id)?))).await
+}
+
+#[derive(Serialize)]
+pub struct PastScan {
+    id: i64,
+    at: i64,
+    fast: bool,
+}
+
+#[derive(Serialize)]
+pub struct History {
+    /// Earlier scans of the same drive, newest first.
+    past: Vec<PastScan>,
+    /// Why the current scan could not be saved.
+    error: Option<String>,
+}
+
+fn saved(app: &Inner, scan: u32) -> Result<Saved, Error> {
+    app.store.get(scan)?;
+    app.saved.lock().unwrap().clone().filter(|s| s.scan == scan).ok_or(Error::StaleScan)
+}
+
+#[tauri::command]
+pub async fn history(app: State<'_, App>, scan: u32) -> Result<History, Error> {
+    let app = app.0.clone();
+    blocking(move || {
+        let now = saved(&app, scan)?;
+        let past = app.ai.db()?.scans(&now.drive).map_err(Error::Other)?.into_iter();
+        let past = past.filter(|p| Ok(p.id) != now.id).map(|p| PastScan { id: p.id, at: p.at, fast: p.fast });
+        Ok(History { past: past.collect(), error: now.id.err() })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn changes(app: State<'_, App>, scan: u32, past: i64) -> Result<Changes, Error> {
+    let app = app.0.clone();
+    blocking(move || {
+        let session = app.store.get(scan)?;
+        let folders = app.ai.db()?.folders(&saved(&app, scan)?.drive, past).map_err(Error::Other)?;
+        Ok(session.changes(&folders.ok_or(Error::NotFound)?, KEPT, LEAST))
+    })
+    .await
+}
+
+/// Forgets the past scans of every drive.
+#[tauri::command]
+pub async fn clear_history(app: State<'_, App>) -> Result<(), Error> {
+    let app = app.0.clone();
+    blocking(move || app.ai.db()?.clear_scans().map_err(Error::Other)).await
 }
