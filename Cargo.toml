@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+lto = "thin"
+
+# Dependencies run hot loops (hashing, MFT parsing); keep them fast in dev builds.
+[profile.dev.package."*"]
+opt-level = 2
