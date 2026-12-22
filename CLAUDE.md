@@ -18,3 +18,5 @@ Windows disk analyzer with rules and AI explanations. Rust workspace, GPL-3.0, w
 - Every text exists in Spanish and English in `ui/src/i18n.ts`. A new `Reason` or `Error` in Rust needs its text there; a test checks it.
 - Checks: `cargo test --workspace`, `cargo clippy --workspace --all-targets`, and in `ui`: `npx tsc --noEmit`, `npx vitest run`. `ui/dist` must exist to compile `src-tauri`: run `npm run build` in `ui` first.
 - Real window: `python scripts/e2e.py`. It cleans and restores a folder it creates, and uses a fake AI provider. `MDC_SCAN_ROOT` and `MDC_DATA_DIR` only work in debug builds.
+- Installer: `python scripts/notices.py`, then `ui/node_modules/.bin/tauri build --config src-tauri/tauri.installer.conf.json`. The extra config is separate because its files do not exist in a plain build. `python scripts/installer_check.py` installs, opens and uninstalls it, and scans C: (about 2 minutes).
+- A `v*` tag equal to the version in `Cargo.toml` builds a draft release. `ui/package.json` has the same version. Publishing is manual.

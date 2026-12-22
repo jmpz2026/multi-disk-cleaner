@@ -14,7 +14,7 @@
 Other programs show you what takes up space. **Multi Disk Cleaner also tells you what you can delete**, what happens if you do, and how to get it back.
 
 > [!NOTE]
-> The project is in development. It already scans, classifies and cleans, from a window or from the terminal. The window also finds duplicates, shows what changed between scans and can use AI to explain what no rule knows. The installer [comes later](#status).
+> The project is in development. It already scans, classifies and cleans, from a window or from the terminal. The window also finds duplicates, shows what changed between scans and can use AI to explain what no rule knows.
 
 ## How it works
 
@@ -48,7 +48,21 @@ What no rule recognizes stays unclassified. You can ask an AI to explain it.
 
 <p align="center"><sub>Real output on a test folder, without the first line of statistics.</sub></p>
 
-## Try it
+## Download
+
+Get `multi-disk-cleaner_<version>_x64-setup.exe` from [Releases](https://github.com/jmpz2026/multi-disk-cleaner/releases). It installs only for your user and does not ask for administrator permission.
+
+**Windows will show a SmartScreen warning**, because the installer is not signed. Before you open it, check that it is ours. This command must give the same value as `SHA256SUMS.txt`, on the same page:
+
+```powershell
+Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
+```
+
+If it matches, choose **More info** and then **Run anyway**.
+
+Uninstalling keeps your settings, the history and the action log, unless you check the box to delete the data. AI keys stay in Windows Credential Manager: delete them from the program first, or from there later.
+
+## Build it
 
 You need Windows 10 or 11 and [Rust](https://rustup.rs) with the C++ build tools. For the window, also [Node.js](https://nodejs.org) 22 or later.
 
@@ -121,8 +135,8 @@ It has not been tested with real providers yet, only with simulated servers.
 - [x] Window with tree, disk map and recommendations, in Spanish and English
 - [x] AI explanations for the unknown, with the provider you choose
 - [x] History, chat and duplicate files
-- [ ] Installer
+- [x] Installer, not signed
 
 ## License
 
-Code under [GPL-3.0](LICENSE). The rules in `rules/winapp2` belong to the [Winapp2](https://github.com/MoscaDotTo/Winapp2) project, under CC BY-SA 4.0. Details in [ATTRIBUTION.md](rules/winapp2/ATTRIBUTION.md).
+Code under [GPL-3.0](LICENSE). The rules in `rules/winapp2` belong to the [Winapp2](https://github.com/MoscaDotTo/Winapp2) project, under CC BY-SA 4.0. Details in [ATTRIBUTION.md](rules/winapp2/ATTRIBUTION.md). The installer includes the licenses of the libraries it uses, in `THIRD-PARTY-NOTICES.txt`.

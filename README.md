@@ -14,7 +14,7 @@
 Otros programas te enseñan qué ocupa espacio. **Multi Disk Cleaner te dice además qué puedes borrar**, qué pasa si lo borras y cómo se recupera.
 
 > [!NOTE]
-> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. La ventana además busca duplicados, muestra qué cambió entre escaneos y puede explicar con IA lo que ninguna regla conoce. El instalador [viene después](#estado).
+> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. La ventana además busca duplicados, muestra qué cambió entre escaneos y puede explicar con IA lo que ninguna regla conoce.
 
 ## Cómo funciona
 
@@ -48,7 +48,21 @@ Lo que ninguna regla reconoce se queda sin clasificar. Puedes pedir a una IA que
 
 <p align="center"><sub>Salida real sobre una carpeta de prueba, sin la primera línea de estadísticas. La terminal habla en inglés: <i>Safe</i> es seguro, <i>Review</i> es revisar y <i>Keep</i> es no tocar.</sub></p>
 
-## Pruébalo
+## Descárgalo
+
+Baja `multi-disk-cleaner_<versión>_x64-setup.exe` de [Releases](https://github.com/jmpz2026/multi-disk-cleaner/releases). Se instala solo para tu usuario y no pide permiso de administrador.
+
+**Windows mostrará un aviso de SmartScreen**, porque el instalador no está firmado. Antes de abrirlo, comprueba que es el nuestro. Este comando debe dar el mismo valor que `SHA256SUMS.txt`, en la misma página:
+
+```powershell
+Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
+```
+
+Si coincide, pulsa **Más información** y después **Ejecutar de todas formas**.
+
+Al desinstalar se conservan tus ajustes, el historial y el registro de acciones, salvo que marques la casilla para borrar los datos. Las claves de IA siguen en el Administrador de credenciales de Windows: bórralas antes desde el programa, o después desde ahí.
+
+## Compílalo
 
 Necesitas Windows 10 u 11 y [Rust](https://rustup.rs) con las herramientas de compilación de C++. Para la ventana, también [Node.js](https://nodejs.org) 22 o posterior.
 
@@ -121,8 +135,8 @@ Aún no se ha probado con proveedores reales, solo con servidores simulados.
 - [x] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
 - [x] Explicaciones con IA para lo desconocido, con el proveedor que elijas
 - [x] Historial, chat y archivos duplicados
-- [ ] Instalador
+- [x] Instalador, sin firmar
 
 ## Licencia
 
-Código bajo [GPL-3.0](LICENSE). Las reglas de `rules/winapp2` son del proyecto [Winapp2](https://github.com/MoscaDotTo/Winapp2), con licencia CC BY-SA 4.0. Detalles en [ATTRIBUTION.md](rules/winapp2/ATTRIBUTION.md).
+Código bajo [GPL-3.0](LICENSE). Las reglas de `rules/winapp2` son del proyecto [Winapp2](https://github.com/MoscaDotTo/Winapp2), con licencia CC BY-SA 4.0. Detalles en [ATTRIBUTION.md](rules/winapp2/ATTRIBUTION.md). El instalador incluye las licencias de las bibliotecas que usa, en `THIRD-PARTY-NOTICES.txt`.
