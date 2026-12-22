@@ -16,7 +16,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    async fn cancelled(&self) {
+    pub(crate) async fn cancelled(&self) {
         while !self.cancel.load(SeqCst) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

@@ -3,7 +3,7 @@ import { api, asError, type AiOffer, type AiProvider, type AiResult, type AiSett
 import { errorText, formatCost, useTexts } from "./i18n";
 import { Icon } from "./icons";
 
-type Props = { scan: number; onClose: (explained: boolean) => void };
+type Props = { scan: number; /** Only to choose the provider. */ onlySetup?: boolean; onClose: (explained: boolean) => void };
 
 /** Scheme, host and port, like Rust does it. Rust checks it again. */
 export function serverOf(url: string): string | null {
@@ -15,10 +15,10 @@ export function serverOf(url: string): string | null {
   }
 }
 const isLocal = (server: string | null) => !!server && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(server);
-const needsSetup = ["bad-url", "no-key", "not-accepted", "model-not-found"];
+export const needsSetup = ["bad-url", "no-key", "not-accepted", "model-not-found"];
 
 /** Nothing is sent until the user has seen how many folders go, where and for how much. */
-export function AiDialog({ scan, onClose }: Props) {
+export function AiDialog({ scan, onlySetup, onClose }: Props) {
   const { t, lang, size, count } = useTexts();
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [setup, setSetup] = useState(false);
@@ -46,7 +46,7 @@ export function AiDialog({ scan, onClose }: Props) {
     if (!dialog.current?.open) dialog.current?.showModal();
     api.aiSettings().then((s) => {
       setSettings(s);
-      if (s.current) void ask();
+      if (s.current && !onlySetup) void ask();
       else setSetup(true);
     }, (e) => setError(asError(e)));
   }, []); // eslint-disable-line
@@ -98,7 +98,7 @@ export function AiDialog({ scan, onClose }: Props) {
   } else if (setup && settings) {
     return (
       <Frame dialog={dialog} title={t.aiSetup} onCancel={close}>
-        <Setup settings={settings} onClose={close} onSaved={(s) => { setSettings(s); void ask(); }} />
+        <Setup settings={settings} save={onlySetup ? t.save : t.aiSave} onClose={close} onSaved={(s) => { if (onlySetup) return close(); setSettings(s); void ask(); }} />
       </Frame>
     );
   } else if (offer) {
@@ -141,7 +141,7 @@ function Frame(p: { dialog: React.RefObject<HTMLDialogElement | null>; title: st
   );
 }
 
-function Setup({ settings, onSaved, onClose }: { settings: AiSettings; onSaved: (s: AiSettings) => void; onClose: () => void }) {
+function Setup({ settings, save: label, onSaved, onClose }: { settings: AiSettings; save: string; onSaved: (s: AiSettings) => void; onClose: () => void }) {
   const { t, lang } = useTexts();
   const first = settings.providers.find((p) => p.id === settings.current) ?? settings.providers[0]!;
   const [now, setNow] = useState<AiProvider>(first);
@@ -220,7 +220,7 @@ function Setup({ settings, onSaved, onClose }: { settings: AiSettings; onSaved: 
       </div>
       <footer>
         <button type="button" className="btn" onClick={onClose}>{t.cancel}</button>
-        <button className="btn main" disabled={!ready || saving}>{t.aiSave}</button>
+        <button className="btn main" disabled={!ready || saving}>{label}</button>
       </footer>
     </form>
   );

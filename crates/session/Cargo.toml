@@ -11,6 +11,4 @@ mdc-dupes = { path = "../dupes" }
 mdc-rules ={ path = "../rules" }
 mdc-scanner = { path = "../scanner" }
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"

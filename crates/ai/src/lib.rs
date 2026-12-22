@@ -2,6 +2,7 @@
 //! An answer is only text for the user: it cannot mark anything as safe or run anything.
 
 mod answer;
+mod chat;
 mod price;
 mod prompt;
 pub mod provider;
@@ -9,6 +10,7 @@ mod run;
 
 use serde::{Deserialize, Serialize};
 
+pub use chat::{Conversation, Said, Tools, COMPARE, DETAIL, LARGEST, PROPOSE, SEARCH};
 pub use price::{estimate, price, Estimate, Price};
 pub use provider::{Kind, Target};
 pub use run::{analyze, cache_key, Cache, Outcome, Watch};
@@ -90,6 +92,8 @@ pub enum Error {
     BadAnswer,
     Http(u16),
     AiBusy,
+    /// The model cannot call tools, so it cannot chat about a scan.
+    NoTools,
 }
 
 impl Error {

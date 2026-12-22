@@ -27,6 +27,8 @@ const last = (cmd: string) => calls.filter((c) => c[0] === cmd).at(-1)?.[1];
 beforeEach(() => {
   localStorage.setItem("lang", "es");
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  // Like in WebView2.
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as never;
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   calls = [];
   answers = {
@@ -213,7 +215,7 @@ test("changing the server asks for permission again", async () => {
 test("English shows no Spanish text", async () => {
   await scanned();
   fireEvent.click(button("EN"));
-  await screen.findByText("Recommendations");
+  await screen.findByText("Clean up");
   expect(document.body.textContent).not.toMatch(/Papelera|Escane|Carpetas|Seguro|Revisar/);
 });
 
@@ -295,4 +297,90 @@ test("a scan that could not be saved says so", async () => {
   await scanned();
   fireEvent.click(button("Cambios"));
   await screen.findByText(/no se guardó en el historial. disk full/);
+});
+
+const chatStatus = (accepted: boolean, model = "m") => ({ server: "https://a.example", model, local: false, accepted });
+const said = (text: string, more: object = {}) => ({ text, looked: 2, proposed: [], usage: { input: 900, output: 80 }, cost: 0.004, cancelled: false, error: null, ...more });
+const box = () => screen.getByLabelText("Pregunta por este escaneo") as HTMLTextAreaElement;
+function askAi(question: string) {
+  fireEvent.change(box(), { target: { value: question } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+}
+
+test("the chat needs its own permission, and its proposals go through the same list", async () => {
+  answers.chat_status = () => chatStatus(false);
+  answers.chat_accept = () => chatStatus(true);
+  answers.chat_ask = () => said("Hay <b>copias</b>", { proposed: [{ id: 40, path: "C:\\x\\node_modules", size: GIB, verdict: "safe", rule: "npm", synced: false }] });
+  await scanned();
+  fireEvent.click(button("Chat"));
+  expect((await screen.findByText(/cualquier parte de esta unidad/)).textContent).toContain("https://a.example");
+  expect(screen.queryByLabelText("Pregunta por este escaneo")).toBeNull();
+  fireEvent.click(button("Acepto y quiero chatear"));
+  await waitFor(box);
+  expect(last("chat_accept")).toEqual({ server: "https://a.example" });
+  expect(last("chat_ask")).toBeUndefined();
+  askAi("¿Qué puedo borrar?");
+  await screen.findByText(/Hay <b>copias<\/b>/);
+  expect(last("chat_ask")).toEqual({ scan: 7, lang: "es", server: "https://a.example", model: "m", question: "¿Qué puedo borrar?", fresh: true });
+  const proposed = screen.getByRole("checkbox", { name: /node_modules/ }) as HTMLInputElement;
+  expect(proposed.checked).toBe(false);
+  fireEvent.click(proposed);
+  fireEvent.click(button(/Revisar y limpiar 1,0 GiB/));
+  await screen.findByText("Confirma qué se va a limpiar");
+  expect(last("prepare")).toEqual({ scan: 7, marks: [{ id: 40, ack: true }], commands: [] });
+});
+
+test("an answer arrives behind another view, and a failed question goes back to its box", async () => {
+  let done: (v: object) => void = () => {};
+  answers.chat_status = () => chatStatus(true);
+  answers.chat_ask = () => new Promise((r) => (done = r));
+  await scanned();
+  fireEvent.click(button("Chat"));
+  await waitFor(box);
+  askAi("uno");
+  await screen.findByText("La IA está mirando el escaneo");
+  fireEvent.click(button("Cambios"));
+  done(said("primera"));
+  fireEvent.click(button("Chat"));
+  await screen.findByText(/primera/);
+  askAi("dos");
+  await waitFor(() => expect(last("chat_ask")).toMatchObject({ question: "dos", fresh: false }));
+  fireEvent.click(await screen.findByRole("button", { name: "Detener" }));
+  expect(last("ai_cancel")).toEqual({});
+  done(said("", { cancelled: true }));
+  await waitFor(() => expect(box().value).toBe("dos"));
+  fireEvent.click(button("Empezar de nuevo"));
+  expect(screen.queryByText(/primera/)).toBeNull();
+  askAi("tres");
+  await waitFor(() => expect(last("chat_ask")).toMatchObject({ question: "tres", fresh: true }));
+  done(said("", { error: { code: "no-tools" } }));
+  expect((await screen.findByRole("alert")).textContent).toContain("no admite herramientas");
+  expect(box().disabled).toBe(true);
+});
+
+test("without a provider the chat asks for one, and another model starts another conversation", async () => {
+  let status: () => object = () => { throw { code: "bad-url" }; };
+  answers.chat_status = () => status();
+  answers.chat_ask = () => said("primera");
+  await scanned();
+  fireEvent.click(button("Chat"));
+  fireEvent.click(await screen.findByRole("button", { name: "Elige el proveedor de IA" }));
+  const setUp = async (model: string) => {
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(await within(dialog).findByLabelText("Proveedor"), { target: { value: "custom" } });
+    fireEvent.change(within(dialog).getByLabelText("Modelo"), { target: { value: model } });
+    fireEvent.change(within(dialog).getByLabelText("Dirección del servidor"), { target: { value: "http://localhost:1/v1" } });
+    status = () => chatStatus(true, model);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  await setUp("m");
+  await waitFor(box);
+  askAi("uno");
+  await screen.findByText(/primera/);
+  fireEvent.click(button("Cambiar"));
+  await setUp("otro");
+  await screen.findByText("otro");
+  expect(screen.queryByText(/primera/)).toBeNull();
+  expect(last("ai_estimate")).toBeUndefined();
 });

@@ -57,7 +57,7 @@ impl Session {
         found.into_iter().map(|id| self.describe(id, self.size(&r, id))).collect()
     }
 
-    fn describe(&self, id: u32, bytes: u64) -> Folder {
+    pub(crate) fn describe(&self, id: u32, bytes: u64) -> Folder {
         let mut types: HashMap<String, u64> = HashMap::new();
         let mut newest = 0;
         let mut todo = vec![id];

@@ -222,14 +222,14 @@ pub struct Session {
     fast: bool,
     pub(crate) set: RuleSet,
     pub(crate) tree: Tree,
-    hits: Vec<Hit>,
+    pub(crate) hits: Vec<Hit>,
     pub(crate) by_node: HashMap<u32, usize>,
     pub(crate) mix: HashMap<u32, Mix>,
     unreadable: usize,
     now: u64,
     kinds: OnceLock<Vec<Kind>>,
     pub(crate) removed: RwLock<Removed>,
-    advice: RwLock<HashMap<u32, Advice>>,
+    pub(crate) advice: RwLock<HashMap<u32, Advice>>,
     pub(crate) copies: RwLock<Option<Found>>,
     plan: Mutex<(u64, Option<Plan>)>,
 }
@@ -276,7 +276,7 @@ impl Session {
         self.scan
     }
 
-    fn known(&self, id: u32) -> Result<u32, Error> {
+    pub(crate) fn known(&self, id: u32) -> Result<u32, Error> {
         let r = self.removed.read().unwrap();
         if id as usize >= self.tree.len() || self.gone(&r, id) {
             return Err(Error::NotFound);
@@ -294,7 +294,7 @@ impl Session {
         std::iter::successors(Some(id), |&i| Some(self.tree.entry(i).parent).filter(|&p| p != NONE))
     }
 
-    fn hit_of(&self, id: u32) -> Option<&Hit> {
+    pub(crate) fn hit_of(&self, id: u32) -> Option<&Hit> {
         self.up(id).find_map(|i| self.by_node.get(&i)).map(|&h| &self.hits[h])
     }
 

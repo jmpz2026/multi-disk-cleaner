@@ -2,13 +2,15 @@
 //! A saved key never goes back to the interface.
 
 use crate::commands::{blocking, env, App};
-use mdc_ai::{analyze, cache_key, estimate, price, Cache, Estimate, Folder, Kind, Lang, Target, Usage, Watch};
+use mdc_ai::{analyze, cache_key, estimate, price, Cache, Conversation, Estimate, Folder, Kind, Lang, Target, Tools, Usage, Watch, COMPARE};
 use mdc_cleaner::Log;
+use mdc_session::chat::{arguments, Proposed};
 use mdc_session::session::Advised;
 use mdc_session::unknown::LEAST;
 use mdc_session::{Error, Session};
 use mdc_store::{Db, Keys};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::*};
@@ -45,6 +47,8 @@ pub struct Ai {
     db: Mutex<Option<Arc<Db>>>,
     busy: AtomicBool,
     watch: Mutex<Arc<Watch>>,
+    /// Only in memory. Out of here while it waits for an answer.
+    talk: Mutex<Option<Talk>>,
 }
 
 impl Ai {
@@ -72,6 +76,19 @@ impl Ai {
 }
 
 struct Turn(Arc<Ai>);
+
+impl Turn {
+    /// One request at a time, with a way to cancel it.
+    fn take(ai: &Arc<Ai>) -> Result<(Turn, Arc<Watch>), Fail> {
+        if ai.busy.swap(true, SeqCst) {
+            return Err(mdc_ai::Error::AiBusy.into());
+        }
+        let turn = Turn(ai.clone());
+        let watch = Arc::new(Watch::default());
+        *ai.watch.lock().unwrap() = watch.clone();
+        Ok((turn, watch))
+    }
+}
 
 impl Drop for Turn {
     fn drop(&mut self) {
@@ -122,6 +139,9 @@ struct Saved {
     targets: HashMap<String, (String, String)>,
     /// Servers the user agreed to send paths to.
     accepted: HashSet<String>,
+    /// Servers the user agreed to chat with, which can get any path of the drive.
+    #[serde(default)]
+    chat: HashSet<String>,
 }
 
 impl Saved {
@@ -317,12 +337,7 @@ pub struct Analysis {
 #[tauri::command]
 pub async fn ai_analyze(app: State<'_, App>, scan: u32, lang: Lang, server: String, model: String) -> Result<Analysis, Fail> {
     let (ai, session) = (app.ai(), app.session(scan)?);
-    if ai.busy.swap(true, SeqCst) {
-        return Err(mdc_ai::Error::AiBusy.into());
-    }
-    let _turn = Turn(ai.clone());
-    let watch = Arc::new(Watch::default());
-    *ai.watch.lock().unwrap() = watch.clone();
+    let (_turn, watch) = Turn::take(&ai)?;
     let s = session.clone();
     let (db, t, key, folders) = work(move || {
         let db = ai.db()?;
@@ -362,4 +377,121 @@ pub fn ai_cancel(app: State<'_, App>) {
 pub async fn ai_advice(app: State<'_, App>, scan: u32) -> Result<Vec<Advised>, Fail> {
     let session = app.session(scan)?;
     work(move || Ok(session.advised())).await
+}
+
+/// A conversation about one scan with one model.
+struct Talk {
+    scan: u32,
+    /// Another key also means another conversation.
+    key: Option<String>,
+    with: Conversation,
+    usage: Usage,
+    cost: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub struct ChatStatus {
+    server: String,
+    model: String,
+    local: bool,
+    /// The chat has its own notice, because it can send more than the analysis.
+    accepted: bool,
+}
+
+fn chat_view(db: &Db) -> Result<ChatStatus, Fail> {
+    let (t, _) = ready(db)?;
+    let server = t.server().unwrap_or_default();
+    let accepted = t.local() || Saved::load(db)?.chat.contains(&server);
+    Ok(ChatStatus { local: t.local(), accepted, server, model: t.model })
+}
+
+#[tauri::command]
+pub async fn chat_status(app: State<'_, App>) -> Result<ChatStatus, Fail> {
+    let ai = app.ai();
+    work(move || chat_view(&*ai.db()?)).await
+}
+
+/// `server` is the one named in the notice.
+#[tauri::command]
+pub async fn chat_accept(app: State<'_, App>, server: String) -> Result<ChatStatus, Fail> {
+    let ai = app.ai();
+    work(move || {
+        let db = ai.db()?;
+        if ready(&db)?.0.server().as_deref() != Some(&server) {
+            return Err(mdc_ai::Error::NotAccepted.into());
+        }
+        let mut saved = Saved::load(&db)?;
+        saved.chat.insert(server);
+        db.set("ai", &serde_json::to_string(&saved).map_err(|e| e.to_string())?)?;
+        chat_view(&db)
+    })
+    .await
+}
+
+/// What the model can look at while it answers one question.
+struct Look {
+    app: App,
+    session: Arc<Session>,
+    lang: Lang,
+    proposed: Mutex<Vec<Proposed>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Compare {
+    past: Option<i64>,
+}
+
+impl Tools for Look {
+    fn call(&self, name: &str, input: &Value) -> Result<Value, String> {
+        if name == COMPARE {
+            return self.app.compare(self.session.scan(), arguments::<Compare>(input)?.past);
+        }
+        self.session.look(name, input, self.lang, &mut self.proposed.lock().unwrap())
+    }
+}
+
+#[derive(Serialize)]
+pub struct ChatAnswer {
+    text: String,
+    looked: usize,
+    proposed: Vec<Proposed>,
+    /// Of the whole conversation, with the questions that failed.
+    usage: Usage,
+    cost: Option<f64>,
+    cancelled: bool,
+    error: Option<mdc_ai::Error>,
+}
+
+/// `server` and `model` are the ones the user sees. `fresh` starts another conversation.
+#[tauri::command]
+pub async fn chat_ask(
+    app: State<'_, App>, scan: u32, lang: Lang, server: String, model: String, question: String, fresh: bool,
+) -> Result<ChatAnswer, Fail> {
+    let (ai, session) = (app.ai(), app.session(scan)?);
+    let (_turn, watch) = Turn::take(&ai)?;
+    let old = ai.talk.lock().unwrap().take();
+    let from = ai.clone();
+    let mut talk = work(move || {
+        let db = from.db()?;
+        let (t, key) = ready(&db)?;
+        if t.server().as_deref() != Some(&server) || t.model != model || !chat_view(&db)?.accepted {
+            return Err(mdc_ai::Error::NotAccepted.into());
+        }
+        match old.filter(|o| !fresh && o.scan == scan && o.key == key && *o.with.target() == t) {
+            Some(o) => Ok(o),
+            None => Ok(Talk { scan, with: Conversation::new(&t, key.as_deref())?, key, usage: Usage::default(), cost: Some(0.0) }),
+        }
+    })
+    .await?;
+    let look = Look { app: app.share(), session, lang, proposed: Mutex::default() };
+    let said = talk.with.ask(&question, &look, &watch).await;
+    talk.usage.input += said.usage.input;
+    talk.usage.output += said.usage.output;
+    talk.cost = talk.cost.zip(said.cost).map(|(a, b)| a + b);
+    let (usage, cost) = (talk.usage, talk.cost);
+    *ai.talk.lock().unwrap() = Some(talk);
+    // Without its answer a proposal has no explanation.
+    let proposed = if said.text.is_empty() { Vec::new() } else { look.proposed.into_inner().unwrap() };
+    Ok(ChatAnswer { text: said.text, looked: said.looked, proposed, usage, cost, cancelled: said.cancelled, error: said.error })
 }

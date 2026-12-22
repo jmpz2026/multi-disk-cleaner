@@ -12,6 +12,7 @@ use mdc_session::session::*;
 use mdc_session::{Error, Session, Store};
 use mdc_store::history::Past;
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex};
@@ -50,6 +51,40 @@ impl App {
 
     pub fn ai(&self) -> Arc<Ai> {
         self.0.ai.clone()
+    }
+
+    /// The same application, for work that goes on after the command got its arguments.
+    pub fn share(&self) -> App {
+        App(self.0.clone())
+    }
+
+    /// For the chat: what changed since an earlier scan, the last one if none is given.
+    pub fn compare(&self, scan: u32, past: Option<i64>) -> Result<Value, String> {
+        const ROWS: usize = 40;
+        let text = |e: Error| match e {
+            Error::Other(s) => s,
+            e => format!("{e:?}"),
+        };
+        let session = self.session(scan).map_err(text)?;
+        let (now, db) = (saved(&self.0, scan).map_err(text)?, self.0.ai.db().map_err(text)?);
+        let scans: Vec<_> = db.scans(&now.drive)?.into_iter().filter(|p| Ok(p.id) != now.id).collect();
+        let Some(with) = scans.iter().find(|p| past.is_none_or(|id| p.id == id)) else {
+            return Err(if scans.is_empty() { "There is no earlier scan of this drive." } else { "There is no earlier scan with that id." }.into());
+        };
+        let folders = db.folders(&now.drive, with.id)?.ok_or("That scan was forgotten.")?;
+        let c = session.changes(&folders, KEPT, LEAST);
+        let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let about = |p: &Past| json!({"id": p.id, "days_ago": (today - p.at).max(0) / 86_400, "hours_ago": (today - p.at).max(0) / 3600, "mode": if p.fast { "fast" } else { "normal" }});
+        Ok(json!({
+            "compared_with": about(with),
+            // A normal scan leaves out folders without permission, so the two may not see the same.
+            "same_mode": with.fast == session.summary().fast,
+            "bytes_before": c.before,
+            "bytes_now": c.after,
+            "changes": c.rows.iter().take(ROWS).collect::<Vec<_>>(),
+            "changes_left_out": c.hidden + c.rows.len().saturating_sub(ROWS),
+            "earlier_scans": scans.iter().map(about).collect::<Vec<_>>(),
+        }))
     }
 
     pub fn session(&self, scan: u32) -> Result<Arc<Session>, Error> {

@@ -33,6 +33,20 @@ pub fn price(t: &Target) -> Option<Price> {
     Some(Price { input, output })
 }
 
+/// Cost of one request of a conversation. `cached` are the input tokens read from the cache and written to it.
+pub(crate) fn round_cost(t: &Target, u: Usage, cached: (u64, u64)) -> Option<f64> {
+    let mut p = price(t)?;
+    let haiku = t.kind == Kind::Claude && t.model.contains("haiku");
+    // Haiku costs more with a long prompt.
+    if haiku && u.input > 100_000 {
+        p = Price { input: p.input * 5.0, output: p.output * 5.0 };
+    }
+    let (read, written) = (cached.0 as f64, cached.1 as f64);
+    let fresh = u.input as f64 - read - written;
+    let input = fresh + read * if haiku { 0.1 } else { 0.05 } + written * 1.25;
+    Some((input * p.input + u.output as f64 * p.output) / 1e6)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Estimate {
     pub usage: Usage,

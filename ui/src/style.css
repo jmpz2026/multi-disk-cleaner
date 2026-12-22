@@ -168,6 +168,13 @@ button.it.change{cursor:pointer} button.it.change:hover{background:var(--hover)}
 .tag{border:1px solid var(--ink2);border-radius:3px;padding:0 4px;font-size:11px;color:var(--ink)}
 .risk{display:inline-flex;gap:6px;align-items:center;margin-top:2px}
 form{display:contents}
+.intro.bare{padding:0}
+.asked{margin:8px 12px;padding:8px 10px;background:var(--sel);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.said-ai{padding:4px 12px 12px} .said-ai p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere} .said-ai small{color:var(--ink2);font-size:12px}
+form.chatbox{display:grid;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+.chatbox textarea{font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:6px 8px;width:100%;resize:none;min-height:52px} .chatbox textarea::placeholder{color:var(--ink2);opacity:1}
+.chatbox .line{display:flex;align-items:center;gap:8px} .chatbox p{margin:0;color:var(--ink2);font-size:12px}
+.hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ai>label:not(.tick){display:grid;gap:4px;margin:10px 0}
 .ai input:not([type=checkbox]){font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:32px;padding:4px 8px;width:100%}
 .ai p{margin:8px 0}

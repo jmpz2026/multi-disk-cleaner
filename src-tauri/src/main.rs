@@ -46,6 +46,9 @@ fn main() {
             ai::ai_progress,
             ai::ai_cancel,
             ai::ai_advice,
+            ai::chat_status,
+            ai::chat_accept,
+            ai::chat_ask,
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

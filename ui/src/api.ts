@@ -29,6 +29,11 @@ export type AiOffer = {
 export type AiResult = {
   explained: number; from_cache: number; unanswered: number; usage: Usage; cost: number | null; cancelled: boolean; error: ApiError | null;
 };
+export type ChatStatus = { server: string; model: string; local: boolean; accepted: boolean };
+export type Proposed = { id: number; path: string; size: number; verdict: Verdict; rule: string; synced: boolean };
+export type ChatAnswer = {
+  text: string; looked: number; proposed: Proposed[]; usage: Usage; cost: number | null; cancelled: boolean; error: ApiError | null;
+};
 export type Cell = {
   id: number | null; parent: number; name: string; size: number; x: number; y: number; w: number; h: number;
   open: boolean; verdict: Verdict | null; mix: Mix; kind: Kind;
@@ -106,4 +111,8 @@ export const api = {
   aiProgress: () => invoke<number>("ai_progress"),
   aiCancel: () => invoke<void>("ai_cancel"),
   aiAdvice: (scan: number) => invoke<Advised[]>("ai_advice", { scan }),
+  chatStatus: () => invoke<ChatStatus>("chat_status"),
+  chatAccept: (server: string) => invoke<ChatStatus>("chat_accept", { server }),
+  chatAsk: (scan: number, lang: "es" | "en", server: string, model: string, question: string, fresh: boolean) =>
+    invoke<ChatAnswer>("chat_ask", { scan, lang, server, model, question, fresh }),
 };

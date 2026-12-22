@@ -8,6 +8,7 @@ Windows disk analyzer with rules and AI explanations. Rust workspace, GPL-3.0, w
 - The history keeps the last 20 scans of each drive (path plus volume serial), only with folders of 50 MiB or more. `crates/session/src/changes.rs` lists a change only in the folder that caused it, not in every folder above.
 - `crates/dupes` finds identical files of 1 MiB or more and never deletes. A duplicate moves only if `hold_copy` in `crates/cleaner/src/plan.rs` has just read another identical copy that stays, and keeps it locked meanwhile.
 - API keys and the privacy consent belong to a server address, not to a provider name. No key ever goes back to the interface, and AI errors carry no server text.
+- The chat (`crates/ai/src/chat.rs`) only has read-only tools, answered by `crates/session/src/chat.rs`. It can propose only what the app already offers, and the user marks it. It has its own consent, and the conversation is never saved.
 - Change `VERSION` in `crates/ai/src/prompt.rs` when the prompt or its schema changes, or old cached answers stay. Prices in `price.rs` are a dated snapshot.
 - The interface sends scan, item and rule numbers or names, never paths to delete nor command lines. A cleanup needs the one-use token of the list the user saw.
 - The window has no Tauri capabilities and a strict CSP. Keep both.

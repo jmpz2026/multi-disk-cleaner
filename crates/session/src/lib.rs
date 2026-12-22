@@ -1,6 +1,7 @@
 //! What the interface can ask about one finished scan. It has no window code, so it can be tested alone.
 
 pub mod changes;
+pub mod chat;
 pub mod duplicates;
 pub mod kinds;
 pub mod session;

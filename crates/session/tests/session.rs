@@ -334,3 +334,45 @@ fn changes_point_to_the_folder_that_caused_them() {
     assert_eq!(c.rows.len(), 1);
     assert_eq!(c.rows[0].path, d.0.join("a").display().to_string());
 }
+
+#[test]
+fn the_chat_only_proposes_what_the_app_offers() {
+    use mdc_ai::{Lang, DETAIL, LARGEST, PROPOSE, SEARCH};
+    use serde_json::json;
+    let d = Dir::new();
+    let s = d.session();
+    let mut shown = Vec::new();
+    let mut look = |name: &str, input: serde_json::Value| s.look(name, &input, Lang::Es, &mut shown);
+    let (safe, keep, plain) = (id(&s, &["safe-a"]), id(&s, &["keep"]), id(&s, &["plain"]));
+    let inside = id(&s, &["safe-a", "x.bin"]);
+
+    let found = look(SEARCH, json!({"text": "P.MP"})).unwrap();
+    assert_eq!((&found["total"], &found["items"][0]["verdict"]), (&json!(1), &json!(null)));
+    let ids = |v: serde_json::Value| v["items"].as_array().unwrap().iter().map(|i| i["id"].as_u64().unwrap() as u32).collect::<Vec<_>>();
+    assert_eq!(ids(look(LARGEST, json!({"kind": "cleanable"})).unwrap()), [safe, id(&s, &["review"]), id(&s, &["safe-b"])]);
+    assert_eq!(ids(look(LARGEST, json!({"kind": "files", "folder": safe})).unwrap()), [inside]);
+    // "plain" only holds "deep", which says more.
+    let folders = ids(look(LARGEST, json!({"kind": "folders"})).unwrap());
+    assert!(folders.contains(&id(&s, &["plain", "deep"])) && !folders.contains(&plain));
+    let about = look(DETAIL, json!({"id": safe})).unwrap();
+    assert_eq!((&about["verdict"], &about["why"]["if_deleted"], &about["items_inside"]), (&json!("safe"), &json!("e"), &json!(1)));
+
+    for (name, bad) in [
+        ("delete", json!({})), (SEARCH, json!({"text": "a"})), (SEARCH, json!(null)), (LARGEST, json!({"kind": "all"})), (DETAIL, json!({"id": 9_999_999})),
+        (DETAIL, json!({"id": -1})), (LARGEST, json!({"kind": "files", "folder": 9_999_999})), (PROPOSE, json!({"ids": []})), (PROPOSE, json!({"ids": [safe], "run": true})),
+    ] {
+        assert!(look(name, bad.clone()).is_err(), "{name} {bad}");
+    }
+    let r = look(PROPOSE, json!({"ids": [safe, safe, keep, plain, inside, 0, 9_999_999]})).unwrap();
+    assert_eq!(r["not_accepted"].as_array().unwrap().len(), 5);
+    assert_eq!(shown.iter().map(|p| (p.id, p.verdict, p.rule.as_str())).collect::<Vec<_>>(), [(safe, Verdict::Safe, "s")]);
+
+    // An unknown folder needs an earlier "review" answer.
+    s.advise(vec![(plain, said(mdc_ai::Risk::Keep))]);
+    s.look(PROPOSE, &json!({"ids": [plain]}), Lang::Es, &mut shown).unwrap();
+    assert_eq!(shown.len(), 1);
+    s.advise(vec![(plain, said(mdc_ai::Risk::Review))]);
+    s.look(PROPOSE, &json!({"ids": [plain]}), Lang::Es, &mut shown).unwrap();
+    assert_eq!((shown[1].id, shown[1].rule.as_str()), (plain, "ai"));
+    assert_eq!(prepare(&s, &[(shown[0].id, true), (shown[1].id, true)]).items.len(), 2);
+}

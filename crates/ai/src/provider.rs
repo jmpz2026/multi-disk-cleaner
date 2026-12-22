@@ -1,6 +1,6 @@
 use crate::{prompt, Error, Usage};
 use anthropic::types::beta::messages::{
-    BetaEffortLevel, BetaFallbacksParam, BetaJsonOutputFormat, BetaMessageParam, BetaOutputConfig, BetaStopReason, MessageCreateParams,
+    BetaEffortLevel, BetaFallbacksParam, BetaJsonOutputFormat, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaUsage, MessageCreateParams,
 };
 use anthropic::{ApiErrorKind, CallError};
 use reqwest::{redirect::Policy, StatusCode, Url};
@@ -99,21 +99,30 @@ impl Client {
     }
 }
 
+pub(crate) fn claude_params(model: &str, messages: Vec<BetaMessageParam>, system: &str) -> MessageCreateParams {
+    let params = MessageCreateParams::new(model, messages, 16_000).system(system);
+    // Haiku has no server-side fallback.
+    if model.contains("haiku") {
+        return params;
+    }
+    params.add_beta("server-side-fallback-2026-07-01").fallbacks(BetaFallbacksParam::Default)
+}
+
+/// The input includes what was read from the cache or written to it.
+pub(crate) fn claude_usage(u: &BetaUsage) -> Usage {
+    let n = |v: i64| v.max(0) as u64;
+    let cached = n(u.cache_creation_input_tokens.unwrap_or(0)) + n(u.cache_read_input_tokens.unwrap_or(0));
+    Usage { input: n(u.input_tokens) + cached, output: n(u.output_tokens) }
+}
+
 async fn claude(client: &anthropic::Client, model: &str, system: &str, user: &str) -> Reply {
     let output = BetaOutputConfig::new().effort(BetaEffortLevel::Low).format(BetaJsonOutputFormat::new(prompt::schema()));
-    let mut params = MessageCreateParams::new(model, [BetaMessageParam::user(user)], 16_000).system(system).output_config(output);
-    // Haiku has no server-side fallback.
-    if !model.contains("haiku") {
-        params = params.add_beta("server-side-fallback-2026-07-01").fallbacks(BetaFallbacksParam::Default);
-    }
+    let params = claude_params(model, vec![BetaMessageParam::user(user)], system).output_config(output);
     let m = match client.beta().messages().create(params).await {
         Ok(m) => m,
         Err(e) => return (Usage::default(), Err(claude_error(&e))),
     };
-    let n = |v: i64| v.max(0) as u64;
-    let u = &m.usage;
-    let cached = n(u.cache_creation_input_tokens.unwrap_or(0)) + n(u.cache_read_input_tokens.unwrap_or(0));
-    let usage = Usage { input: n(u.input_tokens) + cached, output: n(u.output_tokens) };
+    let usage = claude_usage(&m.usage);
     let text = match m.stop_reason {
         Some(BetaStopReason::EndTurn) => Ok(m.text()),
         Some(BetaStopReason::Refusal) => Err(Error::Refused),
@@ -123,7 +132,7 @@ async fn claude(client: &anthropic::Client, model: &str, system: &str, user: &st
     (usage, text)
 }
 
-fn claude_error(e: &CallError) -> Error {
+pub(crate) fn claude_error(e: &CallError) -> Error {
     match e {
         CallError::Api(a) => match a.kind() {
             ApiErrorKind::RateLimit | ApiErrorKind::Overloaded => Error::RateLimit,
@@ -147,30 +156,30 @@ fn by_status(s: u16) -> Error {
     }
 }
 
-async fn openai(client: &reqwest::Client, url: &str, model: &str, key: Option<&str>, system: &str, user: &str) -> Reply {
-    let mut body = json!({
-        "model": model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "response_format": {"type": "json_object"},
-        "stream": false,
-    });
-    let none = Usage::default();
+pub(crate) struct Failed {
+    pub error: Error,
+    /// 0 if there was no answer.
+    pub status: u16,
+    /// Text of the server. It must not leave this crate.
+    pub body: String,
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Failed {
+        Failed { error, status: 0, body: String::new() }
+    }
+}
+
+/// Sends one request, and waits and repeats it if the server is busy.
+pub(crate) async fn post(client: &reqwest::Client, url: &str, key: Option<&str>, body: &Value) -> Result<Value, Failed> {
     let mut waits = 0;
-    let answer: Value = loop {
-        let mut r = client.post(url).json(&body);
+    loop {
+        let mut r = client.post(url).json(body);
         if let Some(k) = key {
             r = r.bearer_auth(k);
         }
-        let failed = |e: reqwest::Error| if e.is_timeout() { Error::Timeout } else { Error::Unreachable };
-        let r = match r.send().await {
-            Ok(r) => r,
-            Err(e) => return (none, Err(failed(e))),
-        };
+        let r = r.send().await.map_err(|e| if e.is_timeout() { Error::Timeout } else { Error::Unreachable })?;
         let status = r.status();
-        // Not every server knows the JSON mode. The answer is checked here anyway.
-        if status == StatusCode::BAD_REQUEST && body.as_object_mut().is_some_and(|b| b.remove("response_format").is_some()) {
-            continue;
-        }
         if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE) && waits < 2 {
             waits += 1;
             let asked = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
@@ -178,13 +187,29 @@ async fn openai(client: &reqwest::Client, url: &str, model: &str, key: Option<&s
             continue;
         }
         if !status.is_success() {
-            return (none, Err(by_status(status.as_u16())));
+            let status = status.as_u16();
+            return Err(Failed { error: by_status(status), status, body: r.text().await.unwrap_or_default() });
         }
-        match r.json().await {
-            Ok(v) => break v,
-            Err(e) if e.is_timeout() => return (none, Err(Error::Timeout)),
-            Err(_) => return (none, Err(Error::BadAnswer)),
-        }
+        return r.json().await.map_err(|e| if e.is_timeout() { Error::Timeout } else { Error::BadAnswer }.into());
+    }
+}
+
+async fn openai(client: &reqwest::Client, url: &str, model: &str, key: Option<&str>, system: &str, user: &str) -> Reply {
+    let mut body = json!({
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_object"},
+        "stream": false,
+    });
+    let mut answer = post(client, url, key, &body).await;
+    // Not every server knows the JSON mode. The answer is checked here anyway.
+    if answer.as_ref().is_err_and(|f| f.status == 400) {
+        body.as_object_mut().expect("an object").remove("response_format");
+        answer = post(client, url, key, &body).await;
+    }
+    let answer = match answer {
+        Ok(v) => v,
+        Err(f) => return (Usage::default(), Err(f.error)),
     };
     let n = |k: &str| answer["usage"][k].as_u64().unwrap_or(0);
     let usage = Usage { input: n("prompt_tokens"), output: n("completion_tokens") };

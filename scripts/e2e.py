@@ -15,16 +15,26 @@ def check(name, cond, extra=""):
     global ok; ok &= bool(cond); print("ok  " if cond else "FAIL", name, extra)
 def put(rel, size):
     p = base / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(os.urandom(size)); return p
-asked = []
+asked = []; chats = []
+def chat(body):
+    """Looks for what can be cleaned, proposes the first item and a folder that nobody recognizes, and answers."""
+    chats.append(body); got = [m for m in body["messages"] if m["role"] == "tool"]
+    call = lambda name, args: {"content": None, "tool_calls": [{"id": f"c{len(got)}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+    if body["messages"][-1]["role"] == "user" and len(got) == 0: return call("largest", {"kind": "cleanable"})
+    if len(got) == 1: return call("propose_selection", {"ids": [json.loads(got[0]["content"])["items"][0]["id"], 0]})
+    return {"content": "Puedes limpiar <b>node_modules</b>.\nSe descarga otra vez."}
 class FakeAI(http.server.BaseHTTPRequestHandler):
     """Stands in for a provider on this computer."""
     def log_message(self, *a): pass
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["content-length"]))); asked.append(body)
-        sent = json.loads(body["messages"][1]["content"])
+        body = json.loads(self.rfile.read(int(self.headers["content-length"]))); 
+        if "tools" in body: return self.reply(chat(body))
+        asked.append(body); sent = json.loads(body["messages"][1]["content"])
         said = [{"id": f["id"], "what": "Un <b>video</b> de viaje", "program": "", "risk": "review", "consequence": "Pierdes el video", "confidence": "low"} for f in sent]
         said.append(dict(said[0], id=0))
-        out = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"folders": said})}}], "usage": {"prompt_tokens": 70, "completion_tokens": 30}}).encode()
+        self.reply({"content": json.dumps({"folders": said})})
+    def reply(self, message):
+        out = json.dumps({"choices": [{"finish_reason": "stop", "message": message}], "usage": {"prompt_tokens": 70, "completion_tokens": 30}}).encode()
         self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
 ai = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeAI); threading.Thread(target=ai.serve_forever, daemon=True).start()
 data = pathlib.Path(tempfile.mkdtemp(prefix="mdc-e2e-data-"))
@@ -71,6 +81,17 @@ try:
         if said.locator("input").is_checked(): said.locator("input").uncheck()
         pg.get_by_role("button", name="Explicar más").click(); pg.get_by_text("No se envía nada").wait_for(); check("second time comes from the cache", len(asked) == 1)
         pg.get_by_role("button", name="Cerrar", exact=True).click()
+        pg.get_by_role("button", name="Chat", exact=True).click(); q = pg.get_by_label("Pregunta por este escaneo"); q.wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "chat-start.png"))
+        q.fill("¿Qué puedo borrar?"); check("nothing sent to the chat before asking", not chats); q.press("Enter"); pg.get_by_text("Se descarga otra vez").wait_for()
+        check("the chat looked twice and then answered", len(chats) == 3 and len(chats[0]["tools"]) == 5, len(chats))
+        told = json.loads(chats[-1]["messages"][-1]["content"]); check("what nobody recognizes is not proposed", len(told["shown_to_the_person"]) == 1 and [x["id"] for x in told["not_accepted"]] == [0], told)
+        item = pg.locator(".it.copy"); check("one proposal, not marked, and the answer is plain text", item.count() == 1 and "video" in item.inner_text() and not item.locator("input").is_checked() and pg.locator(".said-ai b", has_text="node_modules").count() == 0)
+        item.locator("input").check(); pg.locator(".foot .btn", has_text="MiB").wait_for(); pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "chat.png"))
+        for lang in ("EN", "ES"):
+            pg.locator(".bar .tab", has_text=lang).click(); pg.wait_for_timeout(150); pg.screenshot(path=str(shots / f"chat-{lang}.png"))
+            tabs = pg.evaluate("()=>{const s=document.querySelectorAll('.ph .seg');const e=s[s.length-1];return [e.scrollWidth-e.clientWidth,new Set([...e.children].map(b=>b.offsetTop)).size]}")
+            check(f"four tabs in one line, {lang}", tabs[0] <= 0 and tabs[1] == 1, tabs)
+        pg.get_by_role("button", name="Quitar marcas").click(); pg.get_by_role("button", name="Limpiar", exact=True).click(); pg.locator(".group").first.wait_for()
         pg.locator(".tab", has_text="Tipo").click(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "kind.png")); pg.locator(".tab", has_text="Veredicto").click()
         pg.get_by_role("checkbox", name="Dependencias de Node.js", exact=True).click(); pg.locator('.foot .btn', has_text='MiB').wait_for()
         pg.locator(".it", has_text=".venv").locator("input").check(); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "marked.png"))

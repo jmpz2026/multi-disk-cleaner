@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, asError, type ApiError, type Drive, type PlanView, type Summary } from "./api";
 import { AiDialog } from "./AiDialog";
 import { Changes } from "./Changes";
+import { Chat, useChat } from "./Chat";
 import { CleanDialog } from "./CleanDialog";
 import { DiskStrip } from "./DiskStrip";
 import { Duplicates } from "./Duplicates";
@@ -43,9 +44,10 @@ export function App() {
   const [preparing, setPreparing] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [showRecs, setShowRecs] = useState(true);
-  const [side, setSide] = useState<"recs" | "changes" | "duplicates">("recs");
+  const [side, setSide] = useState<"recs" | "changes" | "duplicates" | "chat">("recs");
   /** Kept here because the search goes on while another view is open. */
   const [searching, setSearching] = useState(false);
+  const chat = useChat(summary?.scan ?? null, lang);
   const t = texts[lang];
 
   useEffect(() => {
@@ -130,7 +132,7 @@ export function App() {
     }
   }
 
-  const tabs = <Choice label={t.view} value={side} onChange={setSide} options={[["recs", t.recs], ["changes", t.changes], ["duplicates", t.duplicates]]} />;
+  const tabs = <Choice label={t.view} value={side} onChange={setSide} options={[["recs", t.recs], ["changes", t.changes], ["duplicates", t.duplicates], ["chat", t.chat]]} />;
   const ready = summary && !scanning;
   const columns = [showTree ? "" : "noL", showRecs ? "" : "noR"].join(" ").trim();
 
@@ -206,6 +208,10 @@ export function App() {
             {showRecs && side === "duplicates" && (
               <Duplicates key={`duplicates-${summary.scan}-${version}`} scan={summary.scan} tabs={tabs} marks={marks} onMarks={setMarks} onSelect={setSelected}
                 onReview={review} busy={preparing || searching} searching={searching} onSearch={search} onHide={() => setShowRecs(false)} onError={fail} />
+            )}
+            {showRecs && side === "chat" && (
+              <Chat key={`chat-${summary.scan}`} scan={summary.scan} tabs={tabs} chat={chat} marks={marks} onMarks={setMarks} onSelect={setSelected}
+                onReview={review} busy={preparing || searching} onHide={() => setShowRecs(false)} onError={fail} />
             )}
           </>
         )}
