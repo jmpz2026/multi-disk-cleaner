@@ -4,3 +4,7 @@ dist/
 *.log
 .env
 *.sqlite*
+
+# Local notes of the author, not published
+PLAN-*.md
+CLAUDE.local.md
