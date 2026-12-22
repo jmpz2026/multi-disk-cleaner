@@ -36,7 +36,7 @@ impl Command {
             Command::PipCachePurge => ("pip", &["cache", "purge"]),
             Command::NugetClear => ("dotnet", &["nuget", "locals", "all", "--clear"]),
             Command::GoModcache => ("go", &["clean", "-modcache"]),
-            Command::DockerPrune => ("docker", &["system", "prune"]),
+            Command::DockerPrune => ("docker", &["system", "prune", "--force"]),
         }
     }
 }

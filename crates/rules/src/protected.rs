@@ -33,6 +33,8 @@ const TREES: &[&str] = &[
     r"%AppData%\Microsoft\Vault",
     r"%LocalAppData%\Microsoft\Credentials",
     r"%LocalAppData%\Microsoft\Vault",
+    // Our own action log.
+    r"%LocalAppData%\MultiDiskCleaner",
     r"%ProgramData%\Microsoft\Crypto",
     r"%ProgramData%\Microsoft\Windows Defender",
     r"%ProgramData%\Package Cache",
