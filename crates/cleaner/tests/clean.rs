@@ -15,7 +15,10 @@ impl Dir {
     fn new() -> Dir {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let d = std::env::temp_dir().join(format!("mdc-clean-{}-{n}", std::process::id()));
+        // Rules use long names, and TEMP can be a short one such as `C:\Users\RUNNER~1`.
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let temp = temp.to_str().unwrap().trim_start_matches(r"\\?\");
+        let d = Path::new(temp).join(format!("mdc-clean-{}-{n}", std::process::id()));
         fs::create_dir(&d).unwrap();
         Dir(d)
     }

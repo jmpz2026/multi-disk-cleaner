@@ -7,7 +7,7 @@ use mdc_scanner::{walk, Progress};
 use mdc_session::session::{Mark, PlanView};
 use mdc_session::{Error, Session, Store};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 struct Dir(PathBuf);
@@ -16,7 +16,10 @@ impl Dir {
     fn new() -> Dir {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let d = std::env::temp_dir().join(format!("mdc-session-{}-{n}", std::process::id()));
+        // Rules use long names, and TEMP can be a short one such as `C:\Users\RUNNER~1`.
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let temp = temp.to_str().unwrap().trim_start_matches(r"\\?\");
+        let d = Path::new(temp).join(format!("mdc-session-{}-{n}", std::process::id()));
         fs::create_dir(&d).unwrap();
         let d = Dir(d);
         for (rel, size) in [("safe-a/x.bin", 90_000), ("safe-b/y.bin", 50_000), ("review/z.bin", 70_000), ("keep/k.bin", 30_000), ("plain/deep/p.mp4", 200_000)] {
