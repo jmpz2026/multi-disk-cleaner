@@ -1,0 +1,263 @@
+# Texts are shown to the user. Keep `es` and `en` in step. Paths use single quotes, so `\` is literal.
+
+[[rule]]
+id = 'node-modules-locked'
+verdict = 'safe'
+dir = 'node_modules'
+sibling = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
+title = { es = "Dependencias de Node.js", en = "Node.js dependencies" }
+effect = { es = "El proyecto no arranca hasta reinstalarlas.", en = "The project does not run until they are reinstalled." }
+regen = { es = "Ejecuta npm, pnpm, yarn o bun install en el proyecto.", en = "Run npm, pnpm, yarn or bun install in the project." }
+
+[[rule]]
+id = 'node-modules'
+verdict = 'review'
+dir = 'node_modules'
+sibling = ['package.json']
+no_sibling = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
+title = { es = "Dependencias de Node.js sin archivo de bloqueo", en = "Node.js dependencies without a lock file" }
+effect = { es = "Al reinstalar pueden llegar versiones distintas.", en = "Reinstalling may bring different versions." }
+regen = { es = "Ejecuta npm install en el proyecto.", en = "Run npm install in the project." }
+
+[[rule]]
+id = 'cargo-target'
+verdict = 'safe'
+dir = 'target'
+sibling = ['Cargo.toml']
+child = ['CACHEDIR.TAG', '.rustc_info.json']
+title = { es = "Compilación de Rust", en = "Rust build output" }
+effect = { es = "Se pierden los ejecutables compilados del proyecto.", en = "The project's compiled programs are lost." }
+regen = { es = "Ejecuta cargo build.", en = "Run cargo build." }
+
+[[rule]]
+id = 'maven-target'
+verdict = 'review'
+dir = 'target'
+sibling = ['pom.xml']
+title = { es = "Compilación de Maven", en = "Maven build output" }
+effect = { es = "Se pierden los jar compilados que no copiaste a otro sitio.", en = "Compiled jars you did not copy elsewhere are lost." }
+regen = { es = "Ejecuta mvn package.", en = "Run mvn package." }
+
+[[rule]]
+id = 'gradle-build'
+verdict = 'review'
+dir = 'build'
+sibling = ['build.gradle', 'build.gradle.kts']
+title = { es = "Compilación de Gradle", en = "Gradle build output" }
+effect = { es = "Se pierden los jar o apk compilados que no copiaste a otro sitio.", en = "Compiled jars or apks you did not copy elsewhere are lost." }
+regen = { es = "Ejecuta gradlew build.", en = "Run gradlew build." }
+
+[[rule]]
+id = 'gradle-project-cache'
+verdict = 'safe'
+dir = '.gradle'
+sibling = ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']
+title = { es = "Caché de Gradle del proyecto", en = "Gradle project cache" }
+effect = { es = "La próxima compilación tarda más.", en = "The next build is slower." }
+regen = { es = "Se crea de nuevo al compilar.", en = "It is created again by the next build." }
+
+[[rule]]
+id = 'dotnet-obj'
+verdict = 'review'
+dir = 'obj'
+sibling = ['*.csproj', '*.vbproj', '*.fsproj', '*.vcxproj']
+title = { es = "Archivos intermedios de .NET", en = "Intermediate .NET files" }
+effect = { es = "La próxima compilación tarda más.", en = "The next build is slower." }
+regen = { es = "Se crea de nuevo al compilar.", en = "It is created again by the next build." }
+
+[[rule]]
+id = 'python-venv'
+verdict = 'review'
+dir = '.venv'
+child = ['pyvenv.cfg']
+title = { es = "Entorno virtual de Python", en = "Python virtual environment" }
+effect = { es = "Se pierden los paquetes instalados. Sin requirements.txt no hay lista para recuperarlos.", en = "Installed packages are lost. Without requirements.txt there is no list to restore them." }
+
+[[rule]]
+id = 'python-venv-plain'
+verdict = 'review'
+dir = 'venv'
+child = ['pyvenv.cfg']
+title = { es = "Entorno virtual de Python", en = "Python virtual environment" }
+effect = { es = "Se pierden los paquetes instalados. Sin requirements.txt no hay lista para recuperarlos.", en = "Installed packages are lost. Without requirements.txt there is no list to restore them." }
+
+[[rule]]
+id = 'next-build'
+verdict = 'safe'
+dir = '.next'
+sibling = ['package.json']
+title = { es = "Compilación de Next.js", en = "Next.js build output" }
+effect = { es = "La próxima compilación tarda más.", en = "The next build is slower." }
+regen = { es = "Se crea de nuevo al compilar.", en = "It is created again by the next build." }
+
+[[rule]]
+id = 'npm-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\npm-cache\_cacache', '%AppData%\npm-cache\_cacache']
+command = 'npm-cache-clean'
+title = { es = "Caché de npm", en = "npm cache" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'pnpm-store'
+verdict = 'review'
+paths = ['%LocalAppData%\pnpm\store']
+title = { es = "Almacén de pnpm", en = "pnpm store" }
+effect = { es = "Comparte archivos con los proyectos por enlaces duros, así que puede liberar menos de lo que muestra.", en = "It shares files with projects through hard links, so it may free less than shown." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'yarn-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\Yarn\Cache', '%LocalAppData%\Yarn\Berry\cache']
+title = { es = "Caché de Yarn", en = "Yarn cache" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'pip-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\pip\Cache']
+command = 'pip-cache-purge'
+title = { es = "Caché de pip", en = "pip cache" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'uv-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\uv\cache']
+title = { es = "Caché de uv", en = "uv cache" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'nuget-http'
+verdict = 'safe'
+paths = ['%LocalAppData%\NuGet\v3-cache']
+title = { es = "Caché de descargas de NuGet", en = "NuGet download cache" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'nuget-packages'
+verdict = 'review'
+paths = ['%UserProfile%\.nuget\packages']
+command = 'nuget-clear'
+title = { es = "Paquetes de NuGet", en = "NuGet packages" }
+effect = { es = "Los paquetes instalados desde una carpeta local no se vuelven a descargar.", en = "Packages installed from a local folder are not downloaded again." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'cargo-registry'
+verdict = 'safe'
+paths = ['%UserProfile%\.cargo\registry\cache', '%UserProfile%\.cargo\registry\src']
+title = { es = "Descargas de Cargo", en = "Cargo downloads" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'go-modcache'
+verdict = 'review'
+paths = ['%UserProfile%\go\pkg\mod']
+command = 'go-modcache'
+title = { es = "Módulos de Go", en = "Go modules" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'go-build'
+verdict = 'safe'
+paths = ['%LocalAppData%\go-build']
+title = { es = "Caché de compilación de Go", en = "Go build cache" }
+effect = { es = "La próxima compilación tarda más.", en = "The next build is slower." }
+regen = { es = "Se crea de nuevo al compilar.", en = "It is created again by the next build." }
+
+[[rule]]
+id = 'gradle-caches'
+verdict = 'review'
+paths = ['%UserProfile%\.gradle\caches']
+title = { es = "Caché global de Gradle", en = "Global Gradle cache" }
+effect = { es = "Los proyectos antiguos pueden depender de repositorios que ya no existen.", en = "Old projects may depend on repositories that no longer exist." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'gradle-dists'
+verdict = 'safe'
+paths = ['%UserProfile%\.gradle\wrapper\dists']
+title = { es = "Versiones de Gradle descargadas", en = "Downloaded Gradle versions" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'maven-repository'
+verdict = 'review'
+paths = ['%UserProfile%\.m2\repository']
+partial = true
+check = 'maven'
+title = { es = "Repositorio local de Maven", en = "Local Maven repository" }
+effect = { es = "Los artefactos descargados vuelven solo si su repositorio sigue en línea. Los instalados a mano no se tocan.", en = "Downloaded artifacts come back only if their repository is still online. Manually installed ones are kept." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'maven-wrapper'
+verdict = 'safe'
+paths = ['%UserProfile%\.m2\wrapper\dists']
+title = { es = "Versiones de Maven descargadas", en = "Downloaded Maven versions" }
+effect = { es = "La próxima instalación o compilación tarda más y necesita internet.", en = "The next install or build is slower and needs internet." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'huggingface-hub'
+verdict = 'review'
+paths = ['%UserProfile%\.cache\huggingface\hub']
+title = { es = "Modelos de Hugging Face", en = "Hugging Face models" }
+effect = { es = "Descargarlos otra vez puede tardar mucho. Los retirados o privados pueden no estar disponibles.", en = "Downloading them again can take long. Removed or private ones may be unavailable." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'ollama-models'
+verdict = 'review'
+paths = ['%UserProfile%\.ollama\models']
+title = { es = "Modelos de Ollama", en = "Ollama models" }
+effect = { es = "Se borran todos los modelos. Los que creaste tú no se pueden descargar. Para quitar uno solo usa ollama rm.", en = "All models are deleted. The ones you created cannot be downloaded. To remove a single one use ollama rm." }
+
+[[rule]]
+id = 'playwright-browsers'
+verdict = 'safe'
+paths = ['%LocalAppData%\ms-playwright']
+title = { es = "Navegadores de Playwright", en = "Playwright browsers" }
+effect = { es = "Las pruebas no arrancan hasta reinstalarlos.", en = "Tests do not run until they are reinstalled." }
+regen = { es = "Ejecuta npx playwright install.", en = "Run npx playwright install." }
+
+[[rule]]
+id = 'docker-data'
+verdict = 'keep'
+paths = ['%LocalAppData%\Docker\wsl']
+command = 'docker-prune'
+title = { es = "Imágenes, contenedores y volúmenes de Docker", en = "Docker images, containers and volumes" }
+effect = { es = "Borrar el disco virtual elimina también las bases de datos guardadas en volúmenes. Libera espacio desde Docker.", en = "Deleting the virtual disk also removes databases stored in volumes. Free space from Docker." }
+
+[[rule]]
+id = 'wsl-disk'
+verdict = 'keep'
+paths = ['%LocalAppData%\Packages\*\LocalState\ext4.vhdx', '%LocalAppData%\wsl']
+title = { es = "Disco de una distribución de WSL", en = "WSL distribution disk" }
+effect = { es = "Contiene todos los archivos de ese Linux.", en = "It holds every file of that Linux system." }
+
+[[rule]]
+id = 'jetbrains-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\JetBrains\*\caches', '%LocalAppData%\JetBrains\*\index']
+title = { es = "Índices de JetBrains", en = "JetBrains indexes" }
+effect = { es = "El IDE vuelve a indexar los proyectos al abrirlos.", en = "The IDE indexes projects again when opened." }
+regen = { es = "Se crean al abrir el IDE.", en = "They are created when the IDE opens." }
+
+[[rule]]
+id = 'vscode-cache'
+verdict = 'safe'
+paths = ['%AppData%\Code\Cache', '%AppData%\Code\CachedData', '%AppData%\Code\CachedExtensionVSIXs']
+title = { es = "Caché de Visual Studio Code", en = "Visual Studio Code cache" }
+effect = { es = "El editor tarda un poco más en abrir la primera vez.", en = "The editor opens a little slower the first time." }
+regen = { es = "Se crea al abrir el editor.", en = "It is created when the editor opens." }

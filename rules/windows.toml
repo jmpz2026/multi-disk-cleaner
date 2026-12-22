@@ -1,0 +1,67 @@
+# Texts are shown to the user. Keep `es` and `en` in step. Paths use single quotes, so `\` is literal.
+
+[[rule]]
+id = 'user-temp'
+verdict = 'safe'
+paths = ['%Temp%']
+partial = true
+min_age_days = 7
+title = { es = "Archivos temporales", en = "Temporary files" }
+effect = { es = "Solo incluye lo que lleva más de 7 días sin cambios.", en = "It only includes items unchanged for more than 7 days." }
+regen = { es = "Los programas crean los que necesitan.", en = "Programs create the ones they need." }
+
+[[rule]]
+id = 'crash-dumps'
+verdict = 'safe'
+paths = ['%LocalAppData%\CrashDumps']
+title = { es = "Volcados de errores de programas", en = "Program crash dumps" }
+effect = { es = "No podrás analizar fallos anteriores.", en = "You cannot analyze past crashes." }
+regen = { es = "Se crean cuando un programa falla.", en = "They are created when a program crashes." }
+
+[[rule]]
+id = 'error-reports'
+verdict = 'safe'
+paths = ['%LocalAppData%\Microsoft\Windows\WER\ReportArchive', '%LocalAppData%\Microsoft\Windows\WER\ReportQueue']
+title = { es = "Informes de errores de Windows", en = "Windows error reports" }
+effect = { es = "No podrás consultar informes anteriores.", en = "You cannot read past reports." }
+regen = { es = "Se crean cuando un programa falla.", en = "They are created when a program crashes." }
+
+[[rule]]
+id = 'inet-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\Microsoft\Windows\INetCache\IE', '%LocalAppData%\Microsoft\Windows\INetCache\Low']
+title = { es = "Caché web de Windows", en = "Windows web cache" }
+effect = { es = "Algunas aplicaciones cargan más lento la primera vez.", en = "Some apps load slower the first time." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'shader-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\D3DSCache', '%LocalAppData%\NVIDIA\DXCache', '%LocalAppData%\NVIDIA\GLCache', '%LocalAppData%\AMD\DxCache', '%LocalLowAppData%\NVIDIA\PerDriverVersion\DXCache']
+title = { es = "Caché de sombreadores", en = "Shader cache" }
+effect = { es = "Los juegos pueden dar tirones la primera vez.", en = "Games may stutter the first time." }
+regen = { es = "La tarjeta gráfica la crea al jugar.", en = "The graphics card creates it while you play." }
+
+[[rule]]
+id = 'thumbnails'
+verdict = 'safe'
+paths = ['%LocalAppData%\Microsoft\Windows\Explorer\thumbcache_*.db', '%LocalAppData%\Microsoft\Windows\Explorer\iconcache_*.db']
+title = { es = "Miniaturas del Explorador", en = "Explorer thumbnails" }
+effect = { es = "Las carpetas con fotos tardan más en mostrarse la primera vez.", en = "Folders with photos show slower the first time." }
+regen = { es = "El Explorador las crea al abrir cada carpeta.", en = "Explorer creates them when you open each folder." }
+
+[[rule]]
+id = 'browser-cache'
+verdict = 'safe'
+paths = ['%LocalAppData%\Google\Chrome\User Data\*\Cache', '%LocalAppData%\Google\Chrome\User Data\*\Code Cache', '%LocalAppData%\Google\Chrome\User Data\*\GPUCache', '%LocalAppData%\Microsoft\Edge\User Data\*\Cache', '%LocalAppData%\Microsoft\Edge\User Data\*\Code Cache', '%LocalAppData%\Microsoft\Edge\User Data\*\GPUCache', '%LocalAppData%\BraveSoftware\Brave-Browser\User Data\*\Cache', '%LocalAppData%\BraveSoftware\Brave-Browser\User Data\*\Code Cache', '%LocalAppData%\BraveSoftware\Brave-Browser\User Data\*\GPUCache', '%LocalAppData%\Mozilla\Firefox\Profiles\*\cache2']
+title = { es = "Caché del navegador", en = "Browser cache" }
+effect = { es = "Las páginas cargan más lento la primera vez. No borra contraseñas, historial ni sesiones.", en = "Pages load slower the first time. It does not delete passwords, history or sessions." }
+regen = { es = "Se descarga de nuevo cuando hace falta.", en = "It is downloaded again when needed." }
+
+[[rule]]
+id = 'partial-downloads'
+verdict = 'review'
+paths = ['%UserProfile%\Downloads\*.crdownload', '%UserProfile%\Downloads\*.part']
+min_age_days = 7
+title = { es = "Descargas sin terminar", en = "Unfinished downloads" }
+effect = { es = "No podrás reanudar esa descarga.", en = "You cannot resume that download." }
