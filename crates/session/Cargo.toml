@@ -7,7 +7,8 @@ license.workspace = true
 [dependencies]
 mdc-ai = { path = "../ai" }
 mdc-cleaner = { path = "../cleaner" }
-mdc-rules = { path = "../rules" }
+mdc-dupes = { path = "../dupes" }
+mdc-rules ={ path = "../rules" }
 mdc-scanner = { path = "../scanner" }
 serde = { version = "1", features = ["derive"] }
 

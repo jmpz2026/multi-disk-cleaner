@@ -8,6 +8,9 @@ export type Marks = { items: ReadonlyMap<number, Mark>; commands: ReadonlySet<st
 /** Same name as in Rust: marked because of an AI answer, so no rule counts its size. */
 export const AI_RULE = "ai";
 
+/** Same name as in Rust: a file with an identical copy. No rule counts its size either. */
+export const COPY_RULE = "duplicate";
+
 export const noMarks: Marks = { items: new Map(), commands: new Set() };
 
 export function markOne(m: Marks, id: number, mark: Omit<Mark, "ack">, on: boolean): Marks {
@@ -51,7 +54,7 @@ export type Part = "unseen" | "none" | "keep" | "review" | "safe" | "cut" | "fre
 /** The whole disk. `seen` is the size of the scanned tree, "unseen" the used space that is not in it. */
 export function diskParts(total: number, free: number, seen: number, mix: Mix, m: Marks): [Part, number][] {
   const left = { ...mix };
-  for (const x of m.items.values()) if (x.rule !== AI_RULE) left[x.verdict] = Math.max(0, left[x.verdict] - x.size);
+  for (const x of m.items.values()) if (x.rule !== AI_RULE && x.rule !== COPY_RULE) left[x.verdict] = Math.max(0, left[x.verdict] - x.size);
   const cut = markedSize(m);
   const none = Math.max(0, seen - left.safe - left.review - left.keep - cut);
   return [["unseen", Math.max(0, total - free - seen)], ["none", none], ["keep", left.keep], ["review", left.review], ["safe", left.safe], ["cut", cut], ["free", free]];

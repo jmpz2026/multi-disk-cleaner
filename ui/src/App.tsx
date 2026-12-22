@@ -4,6 +4,7 @@ import { AiDialog } from "./AiDialog";
 import { Changes } from "./Changes";
 import { CleanDialog } from "./CleanDialog";
 import { DiskStrip } from "./DiskStrip";
+import { Duplicates } from "./Duplicates";
 import { FolderTree } from "./FolderTree";
 import { errorText, LangContext, texts, formatSize, useTexts, type Lang } from "./i18n";
 import { Icon } from "./icons";
@@ -42,7 +43,9 @@ export function App() {
   const [preparing, setPreparing] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [showRecs, setShowRecs] = useState(true);
-  const [side, setSide] = useState<"recs" | "changes">("recs");
+  const [side, setSide] = useState<"recs" | "changes" | "duplicates">("recs");
+  /** Kept here because the search goes on while another view is open. */
+  const [searching, setSearching] = useState(false);
   const t = texts[lang];
 
   useEffect(() => {
@@ -99,6 +102,19 @@ export function App() {
     }
   }
 
+  async function search() {
+    if (!summary) return;
+    setError(null);
+    setSearching(true);
+    try {
+      await api.findDuplicates(summary.scan);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSearching(false);
+    }
+  }
+
   async function cleaned() {
     setPlan(null);
     setMarks(noMarks);
@@ -114,7 +130,7 @@ export function App() {
     }
   }
 
-  const tabs = <Choice label={t.view} value={side} onChange={setSide} options={[["recs", t.recs], ["changes", t.changes]]} />;
+  const tabs = <Choice label={t.view} value={side} onChange={setSide} options={[["recs", t.recs], ["changes", t.changes], ["duplicates", t.duplicates]]} />;
   const ready = summary && !scanning;
   const columns = [showTree ? "" : "noL", showRecs ? "" : "noR"].join(" ").trim();
 
@@ -133,7 +149,7 @@ export function App() {
           <>
             <Choice label={t.mode} value={fast && ntfs ? "fast" : "normal"} onChange={(v) => setFast(v === "fast")}
               options={ntfs ? [["fast", t.fast], ["normal", t.normal]] : [["normal", t.normal]]} />
-            <button className="btn" onClick={() => scan(fast)}>{t.scanAgain}</button>
+            <button className="btn" disabled={searching} onClick={() => scan(fast)}>{t.scanAgain}</button>
           </>
         )}
         <span className="grow" />
@@ -185,7 +201,11 @@ export function App() {
             )}
             {showRecs && side === "recs" && (
               <Recommendations key={`recs-${summary.scan}-${version}`} scan={summary.scan} tabs={tabs} marks={marks} onMarks={setMarks} onSelect={setSelected}
-                onReview={review} answers={answers} onAskAi={() => setAsking(true)} busy={preparing} onHide={() => setShowRecs(false)} onError={fail} />
+                onReview={review} answers={answers} onAskAi={() => setAsking(true)} busy={preparing || searching} onHide={() => setShowRecs(false)} onError={fail} />
+            )}
+            {showRecs && side === "duplicates" && (
+              <Duplicates key={`duplicates-${summary.scan}-${version}`} scan={summary.scan} tabs={tabs} marks={marks} onMarks={setMarks} onSelect={setSelected}
+                onReview={review} busy={preparing || searching} searching={searching} onSearch={search} onHide={() => setShowRecs(false)} onError={fail} />
             )}
           </>
         )}

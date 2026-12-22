@@ -247,6 +247,49 @@ test("the history is cleared only after a second click", async () => {
   expect(last("clear_history")).toEqual({});
 });
 
+const copy = (id: number) => ({ id, path: `C:\\copia${id}.iso`, size: GIB, modified: 1_790_000_000, synced: false });
+
+test("duplicates are searched on request and one copy can never be marked", async () => {
+  let done: (v: null) => void = () => {};
+  let found: object | null = null;
+  answers.duplicates = () => found;
+  answers.duplicates_progress = () => [GIB, 4 * GIB];
+  answers.find_duplicates = () => new Promise((r) => (done = r));
+  await scanned();
+  fireEvent.click(button("Duplicados"));
+  fireEvent.click(await screen.findByRole("button", { name: "Buscar duplicados" }));
+  await screen.findByText("1,0 GiB de 4,0 GiB");
+  expect(button("Escanear otra vez").disabled).toBe(true);
+  // The search goes on behind another view.
+  fireEvent.click(button("Cambios"));
+  fireEvent.click(button("Duplicados"));
+  fireEvent.click(button("Cancelar"));
+  expect(last("cancel_duplicates")).toEqual({});
+  found = { total: 1, freed: GIB, unread: 2, rows: [{ freed: GIB, count: 2, files: [copy(30), copy(31)] }] };
+  done(null);
+
+  const [first, second] = (await screen.findAllByRole("checkbox", { name: /copia3/ })) as HTMLInputElement[];
+  expect(screen.getByText(/2 archivos no se pudieron comparar/)).toBeTruthy();
+  fireEvent.click(first!);
+  expect([first!.checked, first!.disabled, second!.disabled]).toEqual([true, false, true]);
+  screen.getByText("Se queda: es la única sin marcar.");
+  fireEvent.click(button(/Revisar y limpiar 1,0 GiB/));
+  await screen.findByText("Confirma qué se va a limpiar");
+  expect(last("prepare")).toEqual({ scan: 7, marks: [{ id: 30, ack: true }], commands: [] });
+});
+
+test("the list to confirm names the copy that stays", async () => {
+  answers.prepare = () => ({
+    token: 5, size: GIB, refused: [], commands: [],
+    items: [{ path: "C:\\a.iso", verdict: "review", size: GIB, synced: false, effect: { es: "", en: "" }, ai: false, copy: "D:\\<b>b</b>.iso" }],
+  });
+  await scanned();
+  fireEvent.click(screen.getByRole("checkbox", { name: "npm" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Revisar y limpiar/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".li small")?.textContent).toBe("Se queda esta copia idéntica: D:\\<b>b</b>.iso");
+});
+
 test("a scan that could not be saved says so", async () => {
   answers.history = () => ({ past: [], error: "disk full" });
   await scanned();

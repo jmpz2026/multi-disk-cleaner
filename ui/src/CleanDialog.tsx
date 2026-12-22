@@ -74,7 +74,7 @@ export function CleanDialog({ scan, plan, onCancel, onDone }: Props) {
           {plan.items.map((i) => (
             <div key={i.path} className="li">
               <Chip verdict={i.verdict} />
-              <span className="p"><PathText path={i.path} /><small>{i.ai && <b>{t.ai}: </b>}{i.effect[lang]}</small>{i.synced && <small><b>{t.synced}</b></small>}</span>
+              <span className="p"><PathText path={i.path} /><small>{i.ai && <b>{t.ai}: </b>}{i.copy ? <>{t.copyStays} <PathText path={i.copy} /></> : i.effect[lang]}</small>{i.synced && <small><b>{t.synced}</b></small>}</span>
               <span className="num">{size(i.size)}</span>
             </div>
           ))}

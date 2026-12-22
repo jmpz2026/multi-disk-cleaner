@@ -237,6 +237,52 @@ fn an_ai_answer_offers_a_folder_but_never_beats_a_rule() {
 }
 
 #[test]
+fn duplicates_are_offered_until_one_copy_is_left() {
+    let d = Dir::new();
+    for p in ["copies/a.bin", "copies/b.bin", "plain/c.bin", "safe-a/d.bin"] {
+        fs::create_dir_all(d.0.join(p).parent().unwrap()).unwrap();
+        fs::write(d.0.join(p), vec![9u8; 40_000]).unwrap();
+    }
+    let s = d.session();
+    let (a, b, c) = (id(&s, &["copies", "a.bin"]), id(&s, &["copies", "b.bin"]), id(&s, &["plain", "c.bin"]));
+    assert!(s.duplicates(0, 10).is_none());
+    // Nothing is a duplicate until the search says so.
+    assert_eq!(prepare(&s, &[(a, true)]).refused[0].reason, Reason::NotOffered);
+    s.find_duplicates(1000, &Default::default()).unwrap();
+
+    let found = s.duplicates(0, 10).unwrap();
+    let mut ids: Vec<u32> = found.rows[0].files.iter().map(|f| f.id).collect();
+    ids.sort();
+    let mut want = vec![a, b, c];
+    want.sort();
+    // The one in "safe-a" belongs to a rule.
+    assert_eq!((found.total, ids), (1, want));
+    let size = s.detail(a).unwrap().row.size;
+    assert_eq!((found.freed, found.rows[0].freed), (2 * size, 2 * size));
+    let age = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64 - found.rows[0].files[0].modified;
+    assert!((0..600).contains(&age), "{age}");
+
+    let all = prepare(&s, &[(a, true), (b, true), (c, true)]);
+    assert!(all.items.is_empty() && all.refused.iter().all(|r| r.reason == Reason::NoCopyLeft));
+    assert_eq!(prepare(&s, &[(a, false)]).refused[0].reason, Reason::NeedsAcknowledgement);
+
+    let p = prepare(&s, &[(a, true), (b, true)]);
+    assert_eq!(p.items.len(), 2);
+    assert!(p.items.iter().all(|i| i.verdict == Verdict::Review && i.copy.as_ref().is_some_and(|x| x.ends_with("c.bin"))));
+    let r = s.clean(p.token, &d.0.join("log.jsonl"), &AtomicBool::new(false), &mut |_| ()).unwrap();
+    for x in &r.done {
+        let Outcome::Recycled { bin_path } = &x.outcome else { panic!("{:?}", x.outcome) };
+        let bin = PathBuf::from(bin_path);
+        let record = bin.file_name().unwrap().to_string_lossy().replacen("$R", "$I", 1);
+        fs::remove_file(bin.with_file_name(record)).unwrap();
+        fs::remove_file(bin).unwrap();
+    }
+    assert!(!d.0.join("copies/a.bin").exists() && d.0.join("plain/c.bin").exists());
+    assert_eq!(s.duplicates(0, 10).unwrap().total, 0);
+    assert_eq!(prepare(&s, &[(c, true)]).refused[0].reason, Reason::NoCopyLeft);
+}
+
+#[test]
 fn names_travel_to_the_interface_as_agreed() {
     let j = |v| serde_json::to_string(&v).unwrap();
     assert_eq!(j(Error::StaleScan), r#"{"code":"stale-scan"}"#);

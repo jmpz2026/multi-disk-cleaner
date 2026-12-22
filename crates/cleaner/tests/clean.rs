@@ -282,6 +282,78 @@ fn the_plan_only_takes_what_was_offered_and_accepted() {
     assert_eq!((p.items().len(), &p.refused()[0].1), (0, &Reason::NotOffered));
 }
 
+/// Recycles `gone.bin`, whose copies are the other names. `before` runs between the plan and the cleanup.
+fn clean_copy(d: &Dir, others: &[&str], before: impl FnOnce()) -> Outcome {
+    let s = scanned(d, "safe");
+    let at = |name: &str| s.tree.child(0, name).unwrap();
+    let mut plan = prepare(&s.set, &s.tree, &s.hits, &[]);
+    let chosen = Selection { node: at("gone.bin"), acknowledged: true };
+    plan.add_duplicates(&s.set, &s.tree, &[(chosen, others.iter().map(|n| at(n)).collect())]);
+    assert_eq!(plan.items().len(), 1, "{:?}", plan.refused());
+    before();
+    let mut log = Log::open(&d.0.join("log.jsonl")).unwrap();
+    let mut out = Vec::new();
+    run(plan.confirm(), s.set.guard(), &s.tree, &mut log, &AtomicBool::new(false), &mut |r| out.push(r.outcome.clone())).unwrap();
+    out.remove(0)
+}
+
+#[test]
+fn a_duplicate_moves_only_while_an_identical_copy_stays() {
+    let d = Dir::new();
+    let (gone, one, two) = (d.file("gone.bin", "same"), d.file("one.bin", "same"), d.file("two.bin", "same"));
+    let skipped = Outcome::Skipped(Reason::NoCopyLeft);
+    // Same size and date, other content: only reading it shows the difference.
+    let swap = |p: &Path, text: &str| {
+        let time = fs::metadata(p).unwrap().modified().unwrap();
+        fs::write(p, text).unwrap();
+        fs::OpenOptions::new().write(true).open(p).unwrap().set_modified(time).unwrap();
+    };
+    assert_eq!(clean_copy(&d, &["one.bin"], || swap(&one, "diff")), skipped);
+    assert_eq!(clean_copy(&d, &["two.bin"], || fs::remove_file(&two).unwrap()), skipped);
+    // A program that is writing to the copy may change it at any moment.
+    swap(&one, "same");
+    let writer = fs::OpenOptions::new().append(true).open(&one).unwrap();
+    assert_eq!(clean_copy(&d, &["one.bin"], || ()), skipped);
+    drop(writer);
+    assert!(gone.exists());
+
+    // One bad copy does not matter if another one is good.
+    d.file("two.bin", "diff");
+    let o = clean_copy(&d, &["two.bin", "one.bin"], || ());
+    let Outcome::Recycled { bin_path } = o else { panic!("{o:?}") };
+    forget(&bin_path);
+    assert!(!gone.exists());
+    assert_eq!(fs::read_to_string(one).unwrap(), "same");
+}
+
+#[test]
+fn a_copy_that_is_also_leaving_does_not_count() {
+    let d = Dir::new();
+    for p in ["a.bin", "b.bin", r"junk\c.bin", r"junk\d.bin"] {
+        d.file(p, "same");
+    }
+    let s = scanned(&d, "safe");
+    let junk = s.tree.child(0, "junk").unwrap();
+    let (a, b) = (s.tree.child(0, "a.bin").unwrap(), s.tree.child(0, "b.bin").unwrap());
+    let (c, e) = (s.tree.child(junk, "c.bin").unwrap(), s.tree.child(junk, "d.bin").unwrap());
+    let pick = |node, acknowledged| Selection { node, acknowledged };
+    let plan = |folder: &[Selection], chosen: &[(Selection, Vec<u32>)]| {
+        let mut p = prepare(&s.set, &s.tree, &s.hits, folder);
+        let before = p.items().len();
+        p.add_duplicates(&s.set, &s.tree, chosen);
+        let why: Vec<Reason> = p.refused().iter().map(|r| r.1.clone()).collect();
+        (p.items().len() - before, why)
+    };
+    let folder = [pick(junk, true)];
+    assert_eq!(plan(&[], &[(pick(a, true), vec![b])]), (1, vec![]));
+    assert_eq!(plan(&[], &[(pick(a, false), vec![b])]), (0, vec![Reason::NeedsAcknowledgement]));
+    // Every copy chosen, even if the caller says the others stay.
+    assert_eq!(plan(&[], &[(pick(a, true), vec![b]), (pick(b, true), vec![a])]), (0, vec![Reason::NoCopyLeft; 2]));
+    // The only other copy leaves with its folder.
+    assert_eq!(plan(&folder, &[(pick(a, true), vec![c])]), (0, vec![Reason::NoCopyLeft]));
+    assert_eq!(plan(&folder, &[(pick(c, true), vec![a, e])]), (0, vec![Reason::InsideAnother]));
+}
+
 #[test]
 fn cancelling_or_a_broken_log_deletes_nothing() {
     let d = Dir::new();

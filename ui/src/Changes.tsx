@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Changes as Found, type ChangeKind, type History } from "./api";
 import { formatDate, useTexts } from "./i18n";
-import { Icon, PathText } from "./icons";
+import { Icon, NamePath } from "./icons";
 
 const kinds: ChangeKind[] = ["grown", "new", "shrunk", "gone"];
 
@@ -48,10 +48,6 @@ export function Changes({ scan, fast, tabs, onSelect, onHide, onError }: Props) 
     }
   }
 
-  const split = (path: string) => {
-    const at = path.replace(/\\$/, "").lastIndexOf("\\") + 1;
-    return [path.slice(0, at), path.slice(at)] as const;
-  };
   const signed = (before: number, after: number) => `${after < before ? "−" : "+"}${size(Math.abs(after - before))}`;
   const chosen = history?.past.find((p) => p.id === past);
   return (
@@ -88,12 +84,10 @@ export function Changes({ scan, fast, tabs, onSelect, onHide, onError }: Props) 
             <div key={k}>
               <div className="sec"><h2>{t.changeKinds[k]}</h2></div>
               {rows.map((r) => {
-                const [dir, name] = split(r.path);
                 const body = (
                   <>
                     <span className="p">
-                      <b>{name}</b>
-                      {dir && <small><PathText path={dir} /></small>}
+                      <NamePath path={r.path} />
                       {r.before !== null && r.id !== null && <small>{t.fromTo(size(r.before), size(r.after))}</small>}
                       {r.kind === "new" && <small>{t.nowTakes(size(r.after))}</small>}
                     </span>

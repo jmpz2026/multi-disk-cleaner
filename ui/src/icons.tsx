@@ -46,6 +46,17 @@ export function AdviceText({ advice }: { advice: Advice }) {
   );
 }
 
+/** The name first, and its folder below. */
+export function NamePath({ path }: { path: string }) {
+  const at = path.replace(/\\$/, "").lastIndexOf("\\") + 1;
+  return (
+    <>
+      <b>{path.slice(at)}</b>
+      {at > 0 && <small><PathText path={path.slice(0, at)} /></small>}
+    </>
+  );
+}
+
 /** A path that can break after each folder. Always plain text. */
 export function PathText({ path }: { path: string }) {
   return path.split("\\").map((part, i) => (

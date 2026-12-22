@@ -44,10 +44,12 @@ export type Changes = {
   before: number; after: number; hidden: number;
   rows: { id: number | null; path: string; kind: ChangeKind; before: number | null; after: number }[];
 };
+export type CopyGroup = { freed: number; count: number; files: { id: number; path: string; size: number; modified: number; synced: boolean }[] };
+export type Duplicates = { total: number; freed: number; unread: number; rows: CopyGroup[] };
 export type Reason = string | Record<string, string>;
 export type PlanView = {
   token: number;
-  items: { path: string; verdict: Verdict; size: number; synced: boolean; effect: Text; ai: boolean }[];
+  items: { path: string; verdict: Verdict; size: number; synced: boolean; effect: Text; ai: boolean; copy: string | null }[];
   refused: { path: string; reason: Reason }[];
   commands: CommandInfo[];
   size: number;
@@ -93,6 +95,10 @@ export const api = {
   history: (scan: number) => invoke<History>("history", { scan }),
   changes: (scan: number, past: number) => invoke<Changes>("changes", { scan, past }),
   clearHistory: () => invoke<void>("clear_history"),
+  findDuplicates: (scan: number) => invoke<void>("find_duplicates", { scan }),
+  duplicatesProgress: () => invoke<[number, number]>("duplicates_progress"),
+  cancelDuplicates: () => invoke<void>("cancel_duplicates"),
+  duplicates: (scan: number, offset: number, limit: number) => invoke<Duplicates | null>("duplicates", { scan, offset, limit }),
   aiSettings: () => invoke<AiSettings>("ai_settings"),
   aiSave: (change: AiChange) => invoke<AiSettings>("ai_save", { change }),
   aiEstimate: (scan: number, lang: "es" | "en") => invoke<AiOffer>("ai_estimate", { scan, lang }),

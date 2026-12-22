@@ -2246,12 +2246,22 @@ dependencies = [
 name = "mdc-cleaner"
 version = "0.1.0"
 dependencies = [
+ "mdc-dupes",
  "mdc-rules",
  "mdc-scanner",
  "serde",
  "serde_json",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "mdc-dupes"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "mdc-scanner",
+ "windows",
 ]
 
 [[package]]
@@ -2279,6 +2289,7 @@ version = "0.1.0"
 dependencies = [
  "mdc-ai",
  "mdc-cleaner",
+ "mdc-dupes",
  "mdc-rules",
  "mdc-scanner",
  "serde",
@@ -2374,6 +2385,7 @@ version = "0.1.0"
 dependencies = [
  "mdc-ai",
  "mdc-cleaner",
+ "mdc-dupes",
  "mdc-rules",
  "mdc-scanner",
  "mdc-session",

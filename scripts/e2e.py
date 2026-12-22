@@ -98,6 +98,25 @@ try:
         pg.locator("button.it.change").first.click(); pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "changes-selected.png"))
         pg.get_by_role("button", name="Borrar historial").click(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "changes-clear.png")); pg.get_by_role("button", name="Borrar historial").click()
         pg.get_by_text("No hay un escaneo anterior").wait_for()
+        same = os.urandom(3 * 2**20)
+        for rel in ("copias/uno.iso", "copias/dos.iso", "video/tres.iso", "panel/node_modules/lib/cuatro.iso"):
+            (base / rel).parent.mkdir(parents=True, exist_ok=True); (base / rel).write_bytes(same)
+        (base / "copias/otro.iso").write_bytes(same[:2**20] + b"x" + same[2**20 + 1:])
+        pg.get_by_role("button", name="Escanear otra vez").click(); pg.get_by_role("button", name="Duplicados").click()
+        find = pg.get_by_role("button", name="Buscar duplicados"); find.wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "copies-start.png")); find.click()
+        pg.get_by_text("3 copias idénticas").wait_for(); boxes = pg.locator(".group .it input"); check("one group, without node_modules or the altered file", boxes.count() == 3, boxes.count())
+        for lang in ("EN", "ES"):
+            pg.locator(".bar .tab", has_text=lang).click(); pg.wait_for_timeout(150)
+            fit = pg.evaluate("()=>[...document.querySelectorAll('.ph .seg')].map(s=>[s.scrollWidth-s.clientWidth,new Set([...s.children].map(b=>b.offsetTop)).size])")
+            check(f"the tabs fit in one line, {lang}", all(over <= 0 and lines == 1 for over, lines in fit), fit)
+        for name in ("uno.iso", "dos.iso"): pg.locator(".it", has_text=name).locator("input").check()
+        check("the last copy cannot be marked", pg.locator(".it", has_text="tres.iso").locator("input").is_disabled())
+        pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "copies.png"))
+        pg.locator(".foot .btn").click(); pg.wait_for_selector("dialog .li"); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "copies-confirm.png"))
+        check("the copy that stays is named", pg.locator("dialog .li", has_text="Se queda esta copia").count() == 2)
+        pg.get_by_role("button", name="Mover a la Papelera").click(); pg.get_by_role("button", name="Cerrar", exact=True).click(); pg.get_by_text("No se encontraron archivos duplicados").wait_for()
+        check("only the marked copies moved", not (base / "copias/uno.iso").exists() and not (base / "copias/dos.iso").exists() and (base / "video/tres.iso").read_bytes() == same)
+        pg.screenshot(path=str(shots / "copies-after.png"))
         check("no page errors", not errs, errs)
         pg.locator(".bar .tab", has_text="ES").click(); pg.evaluate("localStorage.clear()")
     lines = []
@@ -105,9 +124,9 @@ try:
         with open(f, "rb") as h: h.seek(logs_before.get(f, 0)); lines += [json.loads(x) for x in h.read().decode().splitlines() if x.strip()]
     for l in lines:
         o = l.get("outcome")
-        if isinstance(o, dict) and "recycled" in o: bins.append((l["id"], o["recycled"]["bin_path"]))
-    starts = {l["id"]: l["path"] for l in lines if l.get("event") == "start"}
-    check("log has start and end", len(bins) == 2 and len(starts) == 3, (len(bins), len(starts)))
+        if isinstance(o, dict) and "recycled" in o: bins.append(((l["run"], l["id"]), o["recycled"]["bin_path"]))
+    starts = {(l["run"], l["id"]): l["path"] for l in lines if l.get("event") == "start"}
+    check("log has start and end", len(bins) == 4 and len(starts) == 5, (len(bins), len(starts)))
     for i, bp in bins:
         bp = pathlib.Path(bp); dest = pathlib.Path(starts[i]); assert str(dest).lower().startswith(str(base).lower())
         os.rename(bp, dest); rec = bp.with_name(bp.name.replace("$R", "$I", 1)); rec.unlink()

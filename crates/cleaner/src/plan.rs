@@ -5,10 +5,11 @@ use crate::recycle::{Moved, Recycler};
 use crate::{bin, check, command, Log, Reason};
 use mdc_rules::rule::Command as Official;
 use mdc_rules::{Hit, Protected, RuleSet, Verdict};
-use mdc_scanner::tree::{Tree, NONE};
+use mdc_scanner::tree::{flags, Tree, NONE};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -32,6 +33,8 @@ pub struct Item {
     pub files: u32,
     /// Deleting it also deletes the cloud copy.
     pub synced: bool,
+    /// Only for duplicates: the copies that stay. One must still be identical when this item is moved.
+    copies: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +50,10 @@ impl Item {
     pub fn node(&self) -> u32 {
         self.node
     }
+
+    pub fn copies(&self) -> &[u32] {
+        &self.copies
+    }
 }
 
 impl CommandItem {
@@ -61,6 +68,9 @@ impl CommandItem {
 
 /// Stands in for a rule when only an AI answer describes the item.
 pub const AI_RULE: &str = "ai";
+
+/// Stands in for a rule when the item is a copy of another file.
+pub const COPY_RULE: &str = "duplicate";
 
 /// Must be shown whole before calling `confirm`.
 #[derive(Default)]
@@ -140,6 +150,57 @@ impl Plan {
                 size: e.size,
                 alloc: e.alloc,
                 files: tree.files(s.node),
+                copies: Vec::new(),
+            });
+        }
+    }
+
+    /// Adds copies of files, each with every other file of its group. Call it last: a copy only counts as
+    /// staying if nothing chosen here or before takes it away.
+    pub fn add_duplicates(&mut self, set: &RuleSet, tree: &Tree, chosen: &[(Selection, Vec<u32>)]) {
+        let folders: HashSet<u32> = self.items.iter().map(|i| i.node).collect();
+        let leaving: HashSet<u32> = folders.iter().copied().chain(chosen.iter().map(|c| c.0.node)).collect();
+        let within = |id: u32, set: &HashSet<u32>| {
+            std::iter::successors(Some(id), |&i| Some(tree.entry(i).parent).filter(|&p| p != NONE)).any(|i| set.contains(&i))
+        };
+        let mut seen = HashSet::new();
+        for (s, others) in chosen {
+            if s.node as usize >= tree.len() || !seen.insert(s.node) {
+                continue;
+            }
+            let path = tree.path(s.node);
+            let mut copies = others.clone();
+            copies.retain(|&c| (c as usize) < tree.len() && !tree.is_dir(c) && !within(c, &leaving));
+            let e = tree.entry(s.node);
+            let no = if e.flags & (flags::DIR | flags::LINK) != 0 {
+                Some(Reason::NotOffered)
+            } else if e.flags & flags::CLOUD != 0 {
+                Some(Reason::CloudOnly)
+            } else if set.guard().blocks(&path) {
+                Some(Reason::Protected)
+            } else if within(s.node, &folders) {
+                Some(Reason::InsideAnother)
+            } else if copies.is_empty() {
+                Some(Reason::NoCopyLeft)
+            } else if !s.acknowledged {
+                Some(Reason::NeedsAcknowledgement)
+            } else {
+                None
+            };
+            if let Some(r) = no {
+                self.refused.push((path, r));
+                continue;
+            }
+            self.items.push(Item {
+                node: s.node,
+                synced: check::is_synced(&path),
+                path,
+                rule: COPY_RULE.into(),
+                verdict: Verdict::Review,
+                size: e.size,
+                alloc: e.alloc,
+                files: 1,
+                copies,
             });
         }
     }
@@ -187,6 +248,7 @@ pub fn prepare(set: &RuleSet, tree: &Tree, hits: &[Hit], chosen: &[Selection]) -
             alloc: e.alloc,
             files: tree.files(s.node),
             synced,
+            copies: Vec::new(),
         });
     }
     plan
@@ -213,16 +275,45 @@ pub struct Report {
     pub outcome: Outcome,
 }
 
+/// Compares a duplicate again with a copy that stays. While the result lives nobody can write to either
+/// file, nor move or delete the copy.
+fn hold_copy(guard: &Protected, tree: &Tree, item: &Item, cancel: &AtomicBool) -> Result<(File, File, check::Held), Reason> {
+    let unreadable = || Reason::Unreadable(item.path.clone());
+    let digest = |f: &mut File| mdc_dupes::digest(f, cancel, &mut |_| {});
+    let own = mdc_dupes::open(&item.path, mdc_dupes::SHARE_READ | mdc_dupes::SHARE_DELETE);
+    let mut own = own.ok().flatten().ok_or_else(unreadable)?;
+    let hash = digest(&mut own).map_err(|_| unreadable())?.ok_or(Reason::Cancelled)?;
+    for &c in &item.copies {
+        // Opened first, so what `check` sees cannot change afterwards.
+        let Ok(Some(mut copy)) = mdc_dupes::open(&tree.path(c), mdc_dupes::SHARE_READ) else { continue };
+        let Ok(held) = check::check(guard, tree, c) else { continue };
+        match digest(&mut copy) {
+            Ok(Some(h)) if h == hash => return Ok((own, copy, held)),
+            Ok(None) => return Err(Reason::Cancelled),
+            _ => {}
+        }
+    }
+    Err(Reason::NoCopyLeft)
+}
+
 fn recycle(
     r: &Recycler,
     guard: &Protected,
     tree: &Tree,
     item: &Item,
     added: &mut HashMap<String, (u64, u64)>,
+    cancel: &AtomicBool,
 ) -> Outcome {
     let held = match check::check(guard, tree, item.node) {
         Ok(h) => h,
         Err(e) => return Outcome::Skipped(e),
+    };
+    let copy = match item.rule == COPY_RULE {
+        true => match hold_copy(guard, tree, item, cancel) {
+            Ok(c) => Some(c),
+            Err(e) => return Outcome::Skipped(e),
+        },
+        false => None,
     };
     let Some(root) = bin::volume(&item.path) else { return Outcome::Skipped(Reason::NoBin) };
     // What does not fit is deleted forever without any notice, so this is asked every time.
@@ -238,7 +329,7 @@ fn recycle(
     }
     let size = held.size;
     let moved = r.recycle(&item.path);
-    drop(held);
+    drop((held, copy));
     let error = match moved {
         Moved::Yes(bin_path) => {
             *moved_size += size;
@@ -278,7 +369,7 @@ pub fn run(
                     let id = log
                         .start(&What::Recycle { path: &i.path, rule: &i.rule, verdict, size: i.size, files: i.files })
                         .map_err(text)?;
-                    let o = recycle(&shell, guard, tree, i, &mut added);
+                    let o = recycle(&shell, guard, tree, i, &mut added, cancel);
                     let ended = log.end(id, &o).map_err(text);
                     if ended.is_err() {
                         each(&Report { what: i.path.clone(), outcome: o });

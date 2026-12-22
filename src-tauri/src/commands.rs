@@ -7,6 +7,7 @@ use mdc_cleaner::{bin, Log};
 use mdc_rules::{rule, winapp2, Env, Protected, RuleSet, Verdict};
 use mdc_scanner::{helper, walk, Progress};
 use mdc_session::changes::{Changes, KEPT, LEAST};
+use mdc_session::duplicates::Duplicates;
 use mdc_session::session::*;
 use mdc_session::{Error, Session, Store};
 use mdc_store::history::Past;
@@ -23,10 +24,11 @@ pub struct App(Arc<Inner>);
 #[derive(Default)]
 struct Inner {
     store: Store,
-    /// A scan or a cleanup is running.
+    /// A scan, a cleanup or a search for duplicates is running.
     busy: AtomicBool,
     cleaning: AtomicBool,
     scan: Mutex<Arc<Progress>>,
+    dupes: Mutex<Arc<mdc_dupes::Progress>>,
     cancel_clean: AtomicBool,
     cleaned: AtomicUsize,
     ai: Arc<Ai>,
@@ -55,7 +57,7 @@ impl App {
     }
 }
 
-/// Only one scan or cleanup at a time. Released even after a panic.
+/// Only one of them at a time. Released even after a panic.
 struct Turn(Arc<Inner>);
 
 impl Turn {
@@ -323,6 +325,38 @@ pub async fn changes(app: State<'_, App>, scan: u32, past: i64) -> Result<Change
         Ok(session.changes(&folders.ok_or(Error::NotFound)?, KEPT, LEAST))
     })
     .await
+}
+
+/// Reads the files that could be copies. A scan or a cleanup has to wait until it ends or is cancelled.
+#[tauri::command]
+pub async fn find_duplicates(app: State<'_, App>, scan: u32) -> Result<(), Error> {
+    let app = app.0.clone();
+    blocking(move || {
+        let _turn = Turn::take(&app)?;
+        let session = app.store.get(scan)?;
+        let progress = Arc::new(mdc_dupes::Progress::default());
+        *app.dupes.lock().unwrap() = progress.clone();
+        session.find_duplicates(mdc_dupes::LEAST, &progress)
+    })
+    .await
+}
+
+/// Bytes read and bytes to read. The second is 0 while candidates are still being chosen.
+#[tauri::command]
+pub fn duplicates_progress(app: State<'_, App>) -> (u64, u64) {
+    let p = app.0.dupes.lock().unwrap();
+    (p.done.load(Relaxed), p.total.load(Relaxed))
+}
+
+#[tauri::command]
+pub fn cancel_duplicates(app: State<'_, App>) {
+    app.0.dupes.lock().unwrap().cancel.store(true, SeqCst);
+}
+
+/// `None` if there was no search in this scan.
+#[tauri::command]
+pub async fn duplicates(app: State<'_, App>, scan: u32, offset: usize, limit: usize) -> Result<Option<Duplicates>, Error> {
+    ask(app, scan, move |s| Ok(s.duplicates(offset, limit))).await
 }
 
 /// Forgets the past scans of every drive.

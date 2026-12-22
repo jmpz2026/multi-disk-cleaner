@@ -9,6 +9,7 @@ name = "mdc-clean"
 path = "src/main.rs"
 
 [dependencies]
+mdc-dupes = { path = "../dupes" }
 mdc-rules = { path = "../rules" }
 mdc-scanner = { path = "../scanner" }
 serde = { version = "1", features = ["derive"] }

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Advised, type Group, type Item, type Page, type Verdict } from "./api";
+import { CleanFoot, type FootProps } from "./CleanFoot";
 import { useTexts } from "./i18n";
 import { AdviceText, Chip, Icon, PathText } from "./icons";
-import { AI_RULE, markCommand, markedSize, markGroup, markOne, noMarks, type Marks } from "./marks";
+import { AI_RULE, markCommand, markGroup, markOne } from "./marks";
 
 const verdicts: Verdict[] = ["safe", "review", "keep"];
 
-type Props = {
-  scan: number; tabs: ReactNode; marks: Marks; onMarks: (f: (m: Marks) => Marks) => void; onSelect: (id: number) => void;
-  onReview: () => void; answers: number; onAskAi: () => void; busy: boolean; onHide: () => void; onError: (e: unknown) => void;
+type Props = FootProps & {
+  scan: number; tabs: ReactNode; onSelect: (id: number) => void; answers: number; onAskAi: () => void; onHide: () => void; onError: (e: unknown) => void;
 };
 
 export function Recommendations({ scan, tabs, marks, onMarks, onSelect, onReview, answers, onAskAi, busy, onHide, onError }: Props) {
@@ -30,9 +30,6 @@ export function Recommendations({ scan, tabs, marks, onMarks, onSelect, onReview
       old = true;
     };
   }, [scan, answers, onError]);
-
-  const any = marks.items.size + marks.commands.size > 0;
-  const total = markedSize(marks);
 
   async function markSafe() {
     const safe = (groups ?? []).filter((g) => g.verdict === "safe");
@@ -92,15 +89,9 @@ export function Recommendations({ scan, tabs, marks, onMarks, onSelect, onReview
           </div>
         )}
       </div>
-      <div className="foot">
-        {any ? (
-          <button className="link" onClick={() => onMarks(() => noMarks)}>{t.unmark}</button>
-        ) : (
-          groups?.some((g) => g.verdict === "safe") && <button className="link" onClick={() => markSafe().catch(onError)}>{t.markSafe}</button>
-        )}
-        <button className="btn main" disabled={!any || busy} onClick={onReview}>{!any ? t.nothing : total ? t.clean(size(total)) : t.reviewClean}</button>
-        <p>{t.binNote}</p>
-      </div>
+      <CleanFoot {...{ marks, onMarks, onReview, busy }}>
+        {groups?.some((g) => g.verdict === "safe") && <button className="link" onClick={() => markSafe().catch(onError)}>{t.markSafe}</button>}
+      </CleanFoot>
     </section>
   );
 }

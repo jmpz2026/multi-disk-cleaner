@@ -45,6 +45,10 @@ pub enum Reason {
     NoBin,
     /// Windows was about to delete it permanently. It does not say so for items that do not fit.
     WouldDeleteForever,
+    /// A duplicate without another identical copy that stays.
+    NoCopyLeft,
+    /// It is inside a folder that was also chosen.
+    InsideAnother,
     Cancelled,
 }
 
