@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "src-tauri"]
+# The window needs `ui/dist` first, so a plain `cargo build` leaves it out.
+default-members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"

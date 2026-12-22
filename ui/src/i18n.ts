@@ -1,0 +1,181 @@
+import { createContext, useContext } from "react";
+import type { ApiError, Reason } from "./api";
+
+export type Lang = "es" | "en";
+
+const es = {
+  scanAgain: "Escanear otra vez", cancel: "Cancelar", fast: "Rápido", normal: "Normal", mode: "Modo de escaneo", drive: "Unidad",
+  theme: "Cambiar tema", language: "Idioma",
+  safe: "Seguro", review: "Revisar", keep: "No tocar", none: "Sin clasificar", unseen: "Sin leer", free: "Libre", cut: "Marcado",
+  folders: "Carpetas", hideFolders: "Ocultar carpetas", showFolders: "Mostrar carpetas",
+  hideRecs: "Ocultar recomendaciones", showRecs: "Mostrar recomendaciones", loading: "Cargando",
+  color: "Color", byVerdict: "Veredicto", byKind: "Tipo",
+  programs: "Programas", media: "Fotos y vídeo", code: "Código y paquetes", other: "Otros",
+  up: "Subir un nivel", small: "Elementos pequeños",
+  noRule: "Ninguna regla lo reconoce. Míralo tú antes de decidir.",
+  inside: "Contiene elementos con veredicto.",
+  unreadable: "Windows no dejó leer esta carpeta. Su tamaño puede ser mayor.",
+  explorer: "Mostrar en el Explorador", ifDeleted: "Si lo borras", comeBack: "Para recuperarlo",
+  recs: "Recomendaciones", markSafe: "Marcar todo lo seguro", unmark: "Quitar marcas",
+  safeHint: "Se vuelve a crear o descargar.", reviewHint: "Márcalos uno a uno.", keepHint: "No se pueden marcar.",
+  external: "Regla de la lista Winapp2, sin comprobar por nosotros.",
+  noRecs: "Ninguna regla reconoció nada en esta unidad.",
+  hide: "Ocultar elementos", synced: "Está sincronizado: también se borrará de la nube.",
+  cloud: "Solo está en la nube. Aquí no ocupa espacio.",
+  useCommand: "Limpiar con el comando oficial", reviewClean: "Revisar y limpiar", nothing: "Marca algo para limpiar",
+  binNote: "El espacio se libera al vaciar la Papelera.",
+  confirmTitle: "Confirma qué se va a limpiar", emptyPlan: "Nada de lo marcado se puede limpiar ahora.",
+  onlyCommands: "Se ejecutarán comandos oficiales.",
+  toBin: "A la Papelera", commands: "Comandos oficiales",
+  commandWarning: "Esto no pasa por la Papelera y no se puede deshacer.",
+  moveToBin: "Mover a la Papelera", runCommand: "Ejecutar comando", moveAndRun: "Mover y ejecutar", back: "Volver",
+  cleaning: "Limpiando", stop: "Detener", stopping: "Deteniendo. Termina el elemento actual.",
+  nothingMoved: "No se movió nada a la Papelera", commandsDone: "Comandos terminados",
+  binResult: "El espacio se libera al vaciar la Papelera. La aplicación no la vacía por ti.",
+  moved: "Movidos", skipped: "No se tocaron", failed: "Con problemas", openBin: "Abrir la Papelera", close: "Cerrar",
+  partial: "Se movió solo una parte. Revisa la carpeta y la Papelera.",
+  notInBin: "Ya no está en su sitio y Windows no confirmó que esté en la Papelera.",
+  startTitle: "Elige una unidad y mira qué ocupa espacio",
+  startText: "El escaneo solo lee. Nada se borra sin que lo marques y lo confirmes.",
+  startFast: "Escaneo rápido", startNormal: "Escaneo normal",
+  startHint: "El rápido pide permiso de administrador y ve todo el disco. El normal no lo pide, pero omite carpetas sin acceso.",
+  onlyNtfs: "El escaneo rápido solo funciona en unidades NTFS.",
+  classifying: "Si tarda al final, está aplicando las reglas.",
+  changed: "Limpiaste elementos después del escaneo. Escanea otra vez para ver los tamaños exactos.",
+  dismiss: "Cerrar aviso",
+  scanning: (d: string) => `Escaneando ${d}`,
+  read: (f: string, b: string) => `${f} archivos, ${b} leídos`,
+  files: (n: string) => `${n} archivos`,
+  see: (n: number) => (n === 1 ? "Ver el elemento" : `Ver ${n} elementos`),
+  more: (n: number) => `Ver ${n} más`,
+  idle: (d: number) => (d === 1 ? "Proyecto sin cambios desde hace 1 día" : `Proyecto sin cambios desde hace ${d} días`),
+  clean: (s: string) => `Revisar y limpiar ${s}`,
+  confirmText: (n: number, s: string) =>
+    n === 1 ? `1 elemento, ${s}, irá a la Papelera. Puedes restaurarlo desde ahí.` : `${n} elementos, ${s}, irán a la Papelera. Puedes restaurarlos desde ahí.`,
+  inBin: (s: string) => `${s} en la Papelera`,
+  progress: (a: number, b: number) => `${a} de ${b}`,
+  exit: (c: number | null) => (c === 0 ? "Terminó bien" : c === null ? "Detenido" : `Terminó con error ${c}`),
+  freed: (s: string) => `${s} más de espacio libre`,
+  noAccess: (n: number) => (n === 1 ? "1 carpeta sin acceso" : `${n} carpetas sin acceso`),
+};
+
+export type Texts = typeof es;
+
+const en: Texts = {
+  scanAgain: "Scan again", cancel: "Cancel", fast: "Fast", normal: "Normal", mode: "Scan mode", drive: "Drive",
+  theme: "Change theme", language: "Language",
+  safe: "Safe", review: "Review", keep: "Do not touch", none: "Unclassified", unseen: "Not read", free: "Free", cut: "Marked",
+  folders: "Folders", hideFolders: "Hide folders", showFolders: "Show folders",
+  hideRecs: "Hide recommendations", showRecs: "Show recommendations", loading: "Loading",
+  color: "Color", byVerdict: "Verdict", byKind: "Type",
+  programs: "Programs", media: "Photos and video", code: "Code and packages", other: "Other",
+  up: "Go up one level", small: "Small items",
+  noRule: "No rule recognizes it. Look at it yourself before deciding.",
+  inside: "It contains items with a verdict.",
+  unreadable: "Windows did not allow reading this folder. It may be larger.",
+  explorer: "Show in Explorer", ifDeleted: "If you delete it", comeBack: "To get it back",
+  recs: "Recommendations", markSafe: "Mark everything safe", unmark: "Clear marks",
+  safeHint: "It is created or downloaded again.", reviewHint: "Mark them one by one.", keepHint: "These cannot be marked.",
+  external: "Rule from the Winapp2 list, not checked by us.",
+  noRecs: "No rule recognized anything on this drive.",
+  hide: "Hide items", synced: "It is synced: the cloud copy will be deleted too.",
+  cloud: "It is only in the cloud. It takes no space here.",
+  useCommand: "Clean with the official command", reviewClean: "Review and clean", nothing: "Mark something to clean",
+  binNote: "Space is freed when you empty the Recycle Bin.",
+  confirmTitle: "Confirm what will be cleaned", emptyPlan: "Nothing you marked can be cleaned now.",
+  onlyCommands: "Official commands will run.",
+  toBin: "To the Recycle Bin", commands: "Official commands",
+  commandWarning: "This skips the Recycle Bin and cannot be undone.",
+  moveToBin: "Move to Recycle Bin", runCommand: "Run command", moveAndRun: "Move and run", back: "Back",
+  cleaning: "Cleaning", stop: "Stop", stopping: "Stopping. The current item will finish.",
+  nothingMoved: "Nothing was moved to the Recycle Bin", commandsDone: "Commands finished",
+  binResult: "Space is freed when you empty the Recycle Bin. The app does not empty it for you.",
+  moved: "Moved", skipped: "Left alone", failed: "With problems", openBin: "Open Recycle Bin", close: "Close",
+  partial: "Only part of it was moved. Check the folder and the Recycle Bin.",
+  notInBin: "It is no longer in its place and Windows did not confirm it is in the Recycle Bin.",
+  startTitle: "Pick a drive and see what takes up space",
+  startText: "Scanning only reads. Nothing is deleted until you mark it and confirm it.",
+  startFast: "Fast scan", startNormal: "Normal scan",
+  startHint: "Fast asks for administrator permission and sees the whole drive. Normal does not ask, but skips folders it cannot access.",
+  onlyNtfs: "The fast scan only works on NTFS drives.",
+  classifying: "If the end takes a while, it is applying the rules.",
+  changed: "You cleaned items after the scan. Scan again to see exact sizes.",
+  dismiss: "Close notice",
+  scanning: (d) => `Scanning ${d}`,
+  read: (f, b) => `${f} files, ${b} read`,
+  files: (n) => `${n} files`,
+  see: (n) => (n === 1 ? "Show the item" : `Show ${n} items`),
+  more: (n) => `Show ${n} more`,
+  idle: (d) => (d === 1 ? "Project unchanged for 1 day" : `Project unchanged for ${d} days`),
+  clean: (s) => `Review and clean ${s}`,
+  confirmText: (n, s) =>
+    n === 1 ? `1 item, ${s}, will go to the Recycle Bin. You can restore it from there.` : `${n} items, ${s}, will go to the Recycle Bin. You can restore them from there.`,
+  inBin: (s) => `${s} in the Recycle Bin`,
+  progress: (a, b) => `${a} of ${b}`,
+  exit: (c) => (c === 0 ? "Finished" : c === null ? "Stopped" : `Finished with error ${c}`),
+  freed: (s) => `${s} more free space`,
+  noAccess: (n) => (n === 1 ? "1 folder without access" : `${n} folders without access`),
+};
+
+export const texts: Record<Lang, Texts> = { es, en };
+
+/** Every reason of the cleaner, by its name in Rust. */
+export const reasons: Record<string, [string, string]> = {
+  "not-offered": ["No es un elemento que se pueda limpiar.", "This item cannot be cleaned."],
+  "needs-acknowledgement": ["Está sincronizado con la nube. Márcalo uno a uno para incluirlo.", "It is synced with the cloud. Mark it by itself to include it."],
+  protected: ["Es una ruta protegida.", "It is a protected path."],
+  link: ["Es un enlace a otro sitio.", "It is a link to another place."],
+  redirected: ["La ruta lleva ahora a otro sitio.", "The path now leads somewhere else."],
+  changed: ["Cambió después del escaneo. Escanea otra vez para incluirlo.", "It changed after the scan. Scan again to include it."],
+  gone: ["Ya no existe.", "It no longer exists."],
+  "cloud-only": ["Solo está en la nube. Borrarlo no libera espacio aquí.", "It is only in the cloud. Deleting it frees nothing here."],
+  unreadable: ["No se pudo leer entero.", "It could not be read completely."],
+  "parent-busy": ["Otro programa está usando su carpeta.", "Another program is using its folder."],
+  "unsafe-name": ["Su nombre puede confundirse con otro archivo.", "Its name could be mistaken for another file."],
+  "too-long": ["Su ruta es demasiado larga para la Papelera.", "Its path is too long for the Recycle Bin."],
+  "bin-full": ["No cabe en la Papelera. Vacíala o amplía su tamaño.", "It does not fit in the Recycle Bin. Empty it or make it larger."],
+  "bin-disabled": ["La Papelera está desactivada en esta unidad.", "The Recycle Bin is turned off on this drive."],
+  "no-bin": ["Esta unidad no tiene Papelera.", "This drive has no Recycle Bin."],
+  "would-delete-forever": ["Windows lo iba a borrar para siempre.", "Windows was about to delete it forever."],
+  cancelled: ["Lo detuviste antes de llegar aquí.", "You stopped before it got here."],
+};
+
+export function reasonText(r: Reason, lang: Lang): string {
+  const name = typeof r === "string" ? r : (Object.keys(r)[0] ?? "");
+  const text = reasons[name]?.[lang === "es" ? 0 : 1] ?? name;
+  const detail = typeof r === "string" ? "" : (r[name] ?? "");
+  return detail ? `${text} (${detail})` : text;
+}
+
+const errors: Record<string, [string, string]> = {
+  declined: ["No diste permiso de administrador. Puedes usar el escaneo normal, que no lo pide.", "You declined administrator permission. The normal scan does not need it."],
+  busy: ["Ya hay un escaneo o una limpieza en curso.", "A scan or a cleanup is already running."],
+  "not-found": ["Ese elemento ya no está disponible. Escanea otra vez.", "That item is no longer available. Scan again."],
+  "stale-scan": ["Esos datos son de un escaneo anterior. Escanea otra vez.", "That belongs to an earlier scan. Scan again."],
+  "stale-plan": ["Esa confirmación ya no vale. Revisa la lista otra vez.", "That confirmation is no longer valid. Review the list again."],
+};
+
+export function errorText(e: ApiError, lang: Lang): string {
+  const known = errors[e.code]?.[lang === "es" ? 0 : 1];
+  return known ?? (lang === "es" ? `Algo falló: ${e.detail ?? e.code}` : `Something failed: ${e.detail ?? e.code}`);
+}
+
+export function formatSize(bytes: number, lang: Lang): string {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let v = Math.abs(bytes);
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  const digits = u === 0 || v >= 100 ? 0 : 1;
+  const n = v.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${bytes < 0 ? "-" : ""}${n} ${units[u]}`;
+}
+
+export const LangContext = createContext<Lang>("es");
+
+export function useTexts() {
+  const lang = useContext(LangContext);
+  return { t: texts[lang], lang, size: (n: number) => formatSize(n, lang), count: (n: number) => n.toLocaleString(lang) };
+}

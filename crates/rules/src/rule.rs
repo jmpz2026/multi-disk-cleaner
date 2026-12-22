@@ -1,9 +1,9 @@
 //! Rule format. Our own rules live in `rules/*.toml` and are built into the program.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Ordered from least to most cautious.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verdict {
     Safe,
@@ -11,7 +11,7 @@ pub enum Verdict {
     Keep,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Text {
     pub es: String,

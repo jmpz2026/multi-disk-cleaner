@@ -1,0 +1,199 @@
+//! Deletes only inside a temporary folder that each test creates. What goes to the Recycle Bin
+//! is restored from there, so nothing of these tests stays in it.
+
+use mdc_cleaner::{Outcome, Reason};
+use mdc_rules::{rule, Env, RuleSet, Verdict};
+use mdc_scanner::{walk, Progress};
+use mdc_session::session::{Mark, PlanView};
+use mdc_session::{Error, Session, Store};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("mdc-session-{}-{n}", std::process::id()));
+        fs::create_dir(&d).unwrap();
+        let d = Dir(d);
+        for (rel, size) in [("safe-a/x.bin", 90_000), ("safe-b/y.bin", 50_000), ("review/z.bin", 70_000), ("keep/k.bin", 30_000), ("plain/deep/p.mp4", 200_000)] {
+            let p = d.0.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, vec![1u8; size]).unwrap();
+        }
+        d
+    }
+
+    fn session(&self) -> Session {
+        let rule = |id: &str, verdict: &str, path: &str| {
+            format!(
+                "[[rule]]\nid='{id}'\nverdict='{verdict}'\npaths=['{}\\{path}']\ntitle={{es='t',en='t'}}\neffect={{es='e',en='e'}}\nregen={{es='r',en='r'}}\n",
+                self.0.display()
+            )
+        };
+        let text = rule("s", "safe", "safe-*") + &rule("r", "review", "review") + &rule("k", "keep", "keep") + &rule("n", "keep", "box\\in");
+        let set = RuleSet::new(&Env::system().unwrap(), rule::parse(&text).unwrap(), Default::default()).unwrap();
+        let scan = walk::scan(&self.0, &Progress::default()).unwrap();
+        Session::new(set, scan, false, u64::MAX)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn id(s: &Session, path: &[&str]) -> u32 {
+    path.iter().fold(0, |at, name| s.children(at, 0, 100).unwrap().rows.iter().find(|r| r.name == *name).unwrap().id)
+}
+
+fn prepare(s: &Session, ids: &[(u32, bool)]) -> PlanView {
+    s.prepare(&ids.iter().map(|&(id, ack)| Mark { id, ack }).collect::<Vec<_>>(), &[]).unwrap()
+}
+
+#[test]
+fn old_scan_numbers_are_rejected() {
+    let d = Dir::new();
+    let store = Store::default();
+    assert_eq!(store.get(0).err(), Some(Error::StaleScan));
+    let first = store.put(d.session()).scan();
+    let second = store.put(d.session()).scan();
+    assert_ne!(first, second);
+    assert_eq!(store.get(first).err(), Some(Error::StaleScan));
+    assert!(store.get(second).is_ok());
+}
+
+#[test]
+fn pages_cover_every_child_once() {
+    let d = Dir::new();
+    let s = d.session();
+    let all: Vec<u32> = s.children(0, 0, 100).unwrap().rows.iter().map(|r| r.id).collect();
+    let mut paged = Vec::new();
+    for at in (0..all.len() + 2).step_by(2) {
+        let p = s.children(0, at, 2).unwrap();
+        assert_eq!(p.total, all.len());
+        paged.extend(p.rows.iter().map(|r| r.id));
+    }
+    assert_eq!((all.len(), &paged), (5, &all));
+    assert_eq!(s.children(99_999, 0, 2).err(), Some(Error::NotFound));
+}
+
+#[test]
+fn verdicts_reach_what_is_inside_and_totals_of_what_is_above() {
+    let d = Dir::new();
+    let s = d.session();
+    let inside = s.detail(id(&s, &["safe-a", "x.bin"])).unwrap();
+    assert_eq!(inside.row.verdict, Some(Verdict::Safe));
+    assert_eq!(inside.steps.len(), 3);
+    let root = s.detail(0).unwrap();
+    assert_eq!(root.row.verdict, None);
+    let of = |n| s.detail(id(&s, &[n])).unwrap().row.size;
+    assert_eq!(root.mix.safe, of("safe-a") + of("safe-b"));
+    assert_eq!((root.mix.review, root.mix.keep), (of("review"), of("keep")));
+}
+
+#[test]
+fn treemap_opens_folders_but_not_items_with_a_verdict() {
+    let d = Dir::new();
+    let s = d.session();
+    let cells = s.treemap(0, 900.0, 600.0).unwrap();
+    let cell = |i| cells.iter().find(|c| c.id == Some(i));
+    assert!(cell(id(&s, &["plain", "deep", "p.mp4"])).is_some());
+    // A folder with only one folder inside shares its rectangle.
+    assert_eq!(cell(id(&s, &["plain", "deep"])).unwrap().name, "plain\\deep");
+    assert!(cell(id(&s, &["plain"])).is_none());
+    assert!(cell(id(&s, &["safe-a"])).is_some_and(|c| !c.open));
+    assert!(cell(id(&s, &["safe-a", "x.bin"])).is_none());
+    assert!(cells.iter().all(|c| c.x >= 0 && c.y >= 0 && c.x + c.w <= 900 && c.y + c.h <= 600));
+
+    // Too small to open: the folder must still say what is inside.
+    fs::create_dir_all(d.0.join("box/in")).unwrap();
+    fs::write(d.0.join("box/in/f.bin"), vec![1u8; 80_000]).unwrap();
+    let boxed = d.session();
+    let small = boxed.treemap(0, 40.0, 40.0).unwrap();
+    let b = small.iter().find(|c| c.id == Some(id(&boxed, &["box"]))).unwrap();
+    assert!(!b.open && b.verdict.is_none() && b.mix.keep >= 80_000);
+    for bad in [f64::NAN, f64::INFINITY, -5.0, 0.0] {
+        assert!(s.treemap(0, bad, 100.0).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn only_safe_items_are_offered_as_a_group() {
+    let d = Dir::new();
+    let s = d.session();
+    assert_eq!(s.safe_ids("s").len(), 2);
+    assert!(s.safe_ids("r").is_empty() && s.safe_ids("k").is_empty());
+    let order: Vec<Verdict> = s.groups().iter().map(|g| g.verdict).collect();
+    assert_eq!(order, [Verdict::Safe, Verdict::Review, Verdict::Keep]);
+    assert_eq!(s.items("s", Verdict::Safe, 1, 5).rows.len(), 1);
+}
+
+#[test]
+fn preparing_refuses_what_was_not_offered_or_accepted() {
+    let d = Dir::new();
+    let s = d.session();
+    let p = prepare(&s, &[(id(&s, &["review"]), false), (id(&s, &["keep"]), true), (id(&s, &["plain"]), true), (99_999, true)]);
+    assert!(p.items.is_empty());
+    let why: Vec<&Reason> = p.refused.iter().map(|r| &r.reason).collect();
+    assert_eq!(why, [&Reason::NeedsAcknowledgement, &Reason::NotOffered, &Reason::NotOffered]);
+    assert_eq!(s.prepare(&[], &["s".into()]).err(), Some(Error::NotFound));
+    assert_eq!(s.prepare(&[], &["calc.exe".into()]).err(), Some(Error::NotFound));
+}
+
+#[test]
+fn a_plan_runs_once_and_a_newer_one_replaces_it() {
+    let d = Dir::new();
+    let s = d.session();
+    let log = d.0.join("log.jsonl");
+    let cancel = AtomicBool::new(true); // cancelled: nothing is touched
+    let old = prepare(&s, &[(id(&s, &["safe-a"]), false)]).token;
+    let new = prepare(&s, &[(id(&s, &["safe-b"]), false)]).token;
+    assert_eq!(s.clean(old, &log, &cancel, &mut |_| ()).err(), Some(Error::StalePlan));
+    let r = s.clean(new, &log, &cancel, &mut |_| ()).unwrap();
+    assert_eq!(r.done[0].outcome, Outcome::Skipped(Reason::Cancelled));
+    assert_eq!(s.clean(new, &log, &cancel, &mut |_| ()).err(), Some(Error::StalePlan));
+    assert!(d.0.join("safe-a").exists() && d.0.join("safe-b").exists());
+    assert!(!s.summary().changed);
+}
+
+#[test]
+fn cleaned_items_leave_the_view_and_can_be_restored() {
+    let d = Dir::new();
+    let s = d.session();
+    let (a, before) = (id(&s, &["safe-a"]), s.detail(0).unwrap());
+    let size = s.detail(a).unwrap().row.size;
+    let p = prepare(&s, &[(a, false)]);
+    let mut seen = 0;
+    let r = s.clean(p.token, &d.0.join("log.jsonl"), &AtomicBool::new(false), &mut |_| seen += 1).unwrap();
+    assert_eq!((r.done.len(), seen, r.error), (1, 1, None));
+    let Outcome::Recycled { bin_path } = &r.done[0].outcome else { panic!("{:?}", r.done[0].outcome) };
+    assert!(!d.0.join("safe-a").exists());
+
+    assert_eq!(s.children(0, 0, 100).unwrap().total, 4);
+    assert_eq!(s.detail(a).err(), Some(Error::NotFound));
+    let after = s.detail(0).unwrap();
+    assert_eq!((after.row.size, after.mix.safe), (before.row.size - size, before.mix.safe - size));
+    assert_eq!(s.safe_ids("s").len(), 1);
+    assert!(s.summary().changed);
+    assert!(s.treemap(0, 900.0, 600.0).unwrap().iter().all(|c| c.id != Some(a)));
+
+    fs::rename(bin_path, d.0.join("safe-a")).unwrap();
+    assert_eq!(fs::metadata(d.0.join("safe-a/x.bin")).unwrap().len(), 90_000);
+    let bin = PathBuf::from(bin_path);
+    let record = bin.file_name().unwrap().to_string_lossy().replacen("$R", "$I", 1);
+    fs::remove_file(bin.with_file_name(record)).unwrap();
+}
+
+#[test]
+fn names_travel_to_the_interface_as_agreed() {
+    let j = |v| serde_json::to_string(&v).unwrap();
+    assert_eq!(j(Error::StaleScan), r#"{"code":"stale-scan"}"#);
+    assert_eq!(j(Error::Other("x".into())), r#"{"code":"other","detail":"x"}"#);
+    assert_eq!(serde_json::to_string(&Verdict::Safe).unwrap(), r#""safe""#);
+    assert_eq!(serde_json::to_string(&Outcome::Skipped(Reason::BinFull)).unwrap(), r#"{"skipped":"bin-full"}"#);
+}

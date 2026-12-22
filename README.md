@@ -12,7 +12,7 @@
 Otros programas te enseñan qué ocupa espacio. **Multi Disk Cleaner te dice además qué puedes borrar**, qué pasa si lo borras y cómo se recupera.
 
 > [!NOTE]
-> El proyecto está en desarrollo. Hoy funciona desde la terminal: escanea, clasifica y limpia. La ventana y las explicaciones con IA [vienen después](#estado).
+> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. Las explicaciones con IA y el instalador [vienen después](#estado).
 
 ## Cómo funciona
 
@@ -48,7 +48,20 @@ Lo que ninguna regla reconoce se queda sin clasificar y no se ofrece para limpia
 
 ## Pruébalo
 
-Necesitas Windows 10 u 11 y [Rust](https://rustup.rs) con las herramientas de compilación de C++.
+Necesitas Windows 10 u 11 y [Rust](https://rustup.rs) con las herramientas de compilación de C++. Para la ventana, también [Node.js](https://nodejs.org) 22 o posterior.
+
+### Con ventana
+
+```powershell
+git clone https://github.com/jmpz2026/multi-disk-cleaner.git
+cd multi-disk-cleaner
+npm ci --prefix ui
+npm run build --prefix ui
+cargo build --release -p multi-disk-cleaner --features custom-protocol
+.\target\release\multi-disk-cleaner
+```
+
+### Desde la terminal
 
 ```powershell
 git clone https://github.com/jmpz2026/multi-disk-cleaner.git
@@ -82,7 +95,7 @@ La excepción son los comandos oficiales, como `pip cache purge`, que se piden c
 - [x] Escáner: modo rápido (lee la tabla de archivos de NTFS) y modo normal
 - [x] Reglas propias y rutas protegidas, más una parte de Winapp2
 - [x] Limpieza con Papelera, comandos oficiales y registro
-- [ ] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
+- [x] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
 - [ ] Explicaciones con IA para lo desconocido, con el proveedor que elijas
 - [ ] Historial, chat y archivos duplicados
 - [ ] Instalador

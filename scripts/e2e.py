@@ -1,0 +1,80 @@
+"""Real app on a folder made here. Cleans it, restores it from the bin and removes only its own files.
+
+Needs Python with Playwright, and a test build:
+  npm run build --prefix ui
+  cargo build -p multi-disk-cleaner --features custom-protocol
+"""
+import json, os, pathlib, re, shutil, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+repo = pathlib.Path(__file__).resolve().parent.parent
+base = repo.parent / f"mdc-e2e-{os.getpid()}"
+shots = repo / "target/app-shots"; shots.mkdir(exist_ok=True)
+log = pathlib.Path(os.environ["LOCALAPPDATA"]) / "MultiDiskCleaner"
+ok = True
+def check(name, cond, extra=""):
+    global ok; ok &= bool(cond); print("ok  " if cond else "FAIL", name, extra)
+def put(rel, size):
+    p = base / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(os.urandom(size)); return p
+base.mkdir()
+proc = None; bins = []
+try:
+    for a, n in (("web", 6_000_000), ("panel", 4_000_000)):
+        put(f"{a}/package.json", 20); put(f"{a}/package-lock.json", 20); put(f"{a}/node_modules/lib/index.js", n); put(f"{a}/src/app.js", 300_000)
+    put("model/.venv/pyvenv.cfg", 50); put("model/.venv/Lib/site-packages/x.py", 5_000_000); put("video/viaje.mp4", 9_000_000)
+    (base / "<img src=x onerror=alert(1)>".replace("<","(").replace(">",")")).write_text("x")
+    env = dict(os.environ, MDC_SCAN_ROOT=str(base), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9347")
+    logs_before = {p: p.stat().st_size for p in log.glob("*")} if log.exists() else {}
+    proc = subprocess.Popen([str(repo / "target/debug/multi-disk-cleaner.exe")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    with sync_playwright() as p:
+        for _ in range(60):
+            try: b = p.chromium.connect_over_cdp("http://127.0.0.1:9347"); break
+            except Exception: time.sleep(.25)
+        pg = b.contexts[0].pages[0]; pg.set_default_timeout(8000); errs = []
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.wait_for_selector(".over h2"); pg.reload(); pg.wait_for_selector(".over h2")
+        if pg.locator(".tab", has_text="ES").get_attribute("aria-pressed") != "true": pg.locator(".tab", has_text="ES").click()
+        pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "start.png"))
+        t = time.time(); pg.get_by_role("button", name="Escaneo normal").click(); pg.wait_for_selector(".group"); print("scan+rules s", round(time.time() - t, 2))
+        pg.wait_for_timeout(700); pg.screenshot(path=str(shots / "done.png"))
+        check("csp blocks inline script", pg.evaluate("()=>{const s=document.createElement('script');s.textContent='window.__x=1';document.body.append(s);return window.__x===undefined}"))
+        check("csp blocks network", pg.evaluate("()=>fetch('https://example.com').then(()=>false,()=>true)"))
+        errs.clear()
+        old = pg.evaluate("()=>window.__TAURI_INTERNALS__.invoke('children',{scan:0,id:0,offset:0,limit:5}).then(()=>'ok',e=>e.code)")
+        check("old scan rejected over real IPC", old == "stale-scan", old)
+        plug = pg.evaluate("()=>window.__TAURI_INTERNALS__.invoke('plugin:event|emit',{event:'x',payload:null}).then(()=>'allowed',e=>'denied')")
+        check("built-in Tauri commands denied", plug == "denied", plug)
+        px = pg.evaluate("()=>{const c=document.querySelector('canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;const s=new Set();for(let i=0;i<d.length;i+=400)s.add(d[i]+','+d[i+1]+','+d[i+2]);return s.size}")
+        check("treemap drawn", px > 5, px)
+        pg.locator(".tab", has_text="Tipo").click(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "kind.png")); pg.locator(".tab", has_text="Veredicto").click()
+        pg.get_by_role("checkbox", name="Dependencias de Node.js", exact=True).click(); pg.locator('.foot .btn', has_text='MiB').wait_for()
+        pg.locator(".it", has_text=".venv").locator("input").check(); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "marked.png"))
+        with open(base / "panel/node_modules/lib/index.js", "ab") as f: f.write(b"changed")
+        pg.locator(".foot .btn").click(); pg.wait_for_selector("dialog .li"); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "confirm.png"))
+        check("three items listed", pg.locator("dialog .li").count() == 3, pg.locator("dialog .li").count())
+        check("nothing moved before confirming", (base / "web/node_modules").exists())
+        pg.get_by_role("button", name="Mover a la Papelera").click(); pg.get_by_role("button", name="Cerrar", exact=True).wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "result.png"))
+        txt = pg.locator("dialog").inner_text()
+        check("changed one is left alone and explained", (base / "panel/node_modules/lib/index.js").exists() and "Cambió después" in txt)
+        check("the others moved", not (base / "web/node_modules").exists() and not (base / "model/.venv").exists())
+        pg.get_by_role("button", name="Cerrar", exact=True).click(); pg.wait_for_timeout(700); pg.screenshot(path=str(shots / "after.png"))
+        check("one of each panel", pg.locator("main > .pane").count() == 3 and pg.get_by_role("tree").count() == 1)
+        check("view updated", pg.get_by_text("Limpiaste elementos").count() == 1 and pg.locator(".it", has_text=".venv").count() == 0)
+        pg.locator(".tab", has_text="EN").click(); [pg.get_by_role("button", name=re.compile("theme")).click() for _ in range(1) if pg.evaluate("document.documentElement.dataset.theme") != "dark"]; pg.wait_for_timeout(300); pg.screenshot(path=str(shots / "after-en-dark.png"))
+        check("no page errors", not errs, errs)
+        pg.locator(".tab", has_text="ES").click(); pg.evaluate("localStorage.clear()")
+    lines = []
+    for f in log.glob("*"):
+        with open(f, "rb") as h: h.seek(logs_before.get(f, 0)); lines += [json.loads(x) for x in h.read().decode().splitlines() if x.strip()]
+    for l in lines:
+        o = l.get("outcome")
+        if isinstance(o, dict) and "recycled" in o: bins.append((l["id"], o["recycled"]["bin_path"]))
+    starts = {l["id"]: l["path"] for l in lines if l.get("event") == "start"}
+    check("log has start and end", len(bins) == 2 and len(starts) == 3, (len(bins), len(starts)))
+    for i, bp in bins:
+        bp = pathlib.Path(bp); dest = pathlib.Path(starts[i]); assert str(dest).lower().startswith(str(base).lower())
+        os.rename(bp, dest); rec = bp.with_name(bp.name.replace("$R", "$I", 1)); rec.unlink()
+    check("restored from the bin", (base / "web/node_modules/lib/index.js").stat().st_size == 6_000_000 and (base / "model/.venv/pyvenv.cfg").exists())
+finally:
+    if proc: proc.terminate(); proc.wait(10)
+    shutil.rmtree(base)
+print("ALL OK" if ok else "SOME FAILED"); sys.exit(not ok)

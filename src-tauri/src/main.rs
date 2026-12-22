@@ -1,0 +1,59 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod shell;
+
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+fn main() {
+    // The scanner starts this same program again as administrator, only to read the volume.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == mdc_scanner::helper::ARG) {
+        std::process::exit(mdc_scanner::helper::run(&args[1..]));
+    }
+    tauri::Builder::default()
+        .manage(commands::App::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::drives,
+            commands::scan,
+            commands::scan_progress,
+            commands::cancel_scan,
+            commands::summary,
+            commands::children,
+            commands::detail,
+            commands::treemap,
+            commands::groups,
+            commands::items,
+            commands::safe_ids,
+            commands::prepare,
+            commands::clean,
+            commands::clean_progress,
+            commands::cancel_clean,
+            commands::open_bin,
+            commands::reveal,
+        ])
+        .setup(|app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Multi Disk Cleaner")
+                .inner_size(1366.0, 820.0)
+                .min_inner_size(480.0, 560.0)
+                // Only our own pages. A file name can never take the window somewhere else.
+                .on_navigation(|url| {
+                    url.scheme() == "tauri"
+                        || url.host_str() == Some("tauri.localhost")
+                        || cfg!(debug_assertions) && url.host_str() == Some("localhost")
+                })
+                .build()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Closing halfway would lose the result of the item in progress.
+                if window.state::<commands::App>().cleaning() {
+                    api.prevent_close();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("the window could not start");
+}

@@ -1,0 +1,249 @@
+//! Everything the interface can call. It sends scan numbers, item numbers and rule names, never paths
+//! to delete nor command lines.
+
+use crate::shell;
+use mdc_cleaner::{bin, Log};
+use mdc_rules::{rule, winapp2, Env, Protected, RuleSet, Verdict};
+use mdc_scanner::{helper, walk, Progress};
+use mdc_session::session::*;
+use mdc_session::{Error, Session, Store};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager, State};
+
+#[derive(Default)]
+pub struct App(Arc<Inner>);
+
+#[derive(Default)]
+struct Inner {
+    store: Store,
+    /// A scan or a cleanup is running.
+    busy: AtomicBool,
+    cleaning: AtomicBool,
+    scan: Mutex<Arc<Progress>>,
+    cancel_clean: AtomicBool,
+    cleaned: AtomicUsize,
+}
+
+impl App {
+    pub fn cleaning(&self) -> bool {
+        self.0.cleaning.load(SeqCst)
+    }
+}
+
+/// Only one scan or cleanup at a time. Released even after a panic.
+struct Turn(Arc<Inner>);
+
+impl Turn {
+    fn take(app: &Arc<Inner>) -> Result<Turn, Error> {
+        match app.busy.swap(true, SeqCst) {
+            true => Err(Error::Busy),
+            false => Ok(Turn(app.clone())),
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.cleaning.store(false, SeqCst);
+        self.0.busy.store(false, SeqCst);
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
+}
+
+fn other(e: impl std::fmt::Display) -> Error {
+    Error::Other(e.to_string())
+}
+
+fn env() -> Result<Env, Error> {
+    Env::system().ok_or_else(|| other("Windows did not report the known folders"))
+}
+
+#[derive(Serialize)]
+pub struct Drive {
+    letter: char,
+    label: String,
+    total: u64,
+    free: u64,
+    /// The fast scan only reads NTFS.
+    ntfs: bool,
+}
+
+#[tauri::command]
+pub async fn drives() -> Result<Vec<Drive>, Error> {
+    blocking(|| {
+        let drive = |v: shell::Volume| {
+            let (total, free) = bin::space(&format!("{}:\\", v.letter))?;
+            Some(Drive { letter: v.letter, label: v.label, total, free, ntfs: v.format == "NTFS" })
+        };
+        Ok(shell::volumes().into_iter().filter_map(drive).collect())
+    })
+    .await
+}
+
+/// Test builds can scan one folder instead of a whole drive.
+fn target(letter: char) -> PathBuf {
+    if cfg!(debug_assertions) {
+        if let Some(p) = std::env::var_os("MDC_SCAN_ROOT") {
+            return p.into();
+        }
+    }
+    format!("{letter}:\\").into()
+}
+
+fn rules(list: Option<&Path>) -> Result<RuleSet, Error> {
+    let env = env()?;
+    let own = rule::builtin();
+    // Without the imported list our own rules still work.
+    let extra = match list.and_then(|p| std::fs::read_to_string(p).ok()) {
+        Some(text) => winapp2::import(&text, &env, &Protected::new(&env), &winapp2::System, own.len()),
+        None => Default::default(),
+    };
+    RuleSet::new(&env, own, extra).map_err(Error::Other)
+}
+
+#[tauri::command]
+pub async fn scan(handle: AppHandle, app: State<'_, App>, letter: char, fast: bool) -> Result<Summary, Error> {
+    let app = app.0.clone();
+    let list = handle.path().resource_dir().ok().map(|d| d.join("rules/winapp2/Winapp2.ini"));
+    blocking(move || {
+        let _turn = Turn::take(&app)?;
+        let letter = letter.to_ascii_uppercase();
+        if !shell::volumes().iter().any(|v| v.letter == letter) {
+            return Err(Error::NotFound);
+        }
+        let progress = Arc::new(Progress::default());
+        *app.scan.lock().unwrap() = progress.clone();
+        let found = if fast { helper::scan_elevated(letter, &progress) } else { walk::scan(&target(letter), &progress) };
+        let found = found.map_err(|e| match e {
+            mdc_scanner::Error::Declined => Error::Declined,
+            mdc_scanner::Error::Cancelled => Error::Cancelled,
+            e => other(e),
+        })?;
+        let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_err(other)?.as_secs();
+        let session = Session::new(rules(list.as_deref())?, found, fast, (unix + 11_644_473_600) * 10_000_000);
+        if progress.cancel.load(SeqCst) {
+            return Err(Error::Cancelled);
+        }
+        Ok(app.store.put(session).summary())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct ScanProgress {
+    files: u64,
+    bytes: u64,
+}
+
+#[tauri::command]
+pub fn scan_progress(app: State<'_, App>) -> ScanProgress {
+    let p = app.0.scan.lock().unwrap();
+    ScanProgress { files: p.files.load(Relaxed), bytes: p.bytes.load(Relaxed) }
+}
+
+#[tauri::command]
+pub fn cancel_scan(app: State<'_, App>) {
+    app.0.scan.lock().unwrap().cancel.store(true, SeqCst);
+}
+
+/// Runs a question about scan number `scan` outside the window thread.
+async fn ask<T: Send + 'static>(
+    app: State<'_, App>,
+    scan: u32,
+    f: impl FnOnce(&Session) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let session = app.0.store.get(scan)?;
+    blocking(move || f(&session)).await
+}
+
+#[tauri::command]
+pub async fn summary(app: State<'_, App>, scan: u32) -> Result<Summary, Error> {
+    ask(app, scan, |s| Ok(s.summary())).await
+}
+
+#[tauri::command]
+pub async fn children(app: State<'_, App>, scan: u32, id: u32, offset: usize, limit: usize) -> Result<Page<Row>, Error> {
+    ask(app, scan, move |s| s.children(id, offset, limit)).await
+}
+
+#[tauri::command]
+pub async fn detail(app: State<'_, App>, scan: u32, id: u32) -> Result<Detail, Error> {
+    ask(app, scan, move |s| s.detail(id)).await
+}
+
+#[tauri::command]
+pub async fn treemap(app: State<'_, App>, scan: u32, id: u32, width: f64, height: f64) -> Result<Vec<Cell>, Error> {
+    ask(app, scan, move |s| s.treemap(id, width, height)).await
+}
+
+#[tauri::command]
+pub async fn groups(app: State<'_, App>, scan: u32) -> Result<Vec<Group>, Error> {
+    ask(app, scan, |s| Ok(s.groups())).await
+}
+
+#[tauri::command]
+pub async fn items(
+    app: State<'_, App>,
+    scan: u32,
+    rule: String,
+    verdict: Verdict,
+    offset: usize,
+    limit: usize,
+) -> Result<Page<Item>, Error> {
+    ask(app, scan, move |s| Ok(s.items(&rule, verdict, offset, limit))).await
+}
+
+#[tauri::command]
+pub async fn safe_ids(app: State<'_, App>, scan: u32, rule: String) -> Result<Vec<(u32, u64)>, Error> {
+    ask(app, scan, move |s| Ok(s.safe_ids(&rule))).await
+}
+
+#[tauri::command]
+pub async fn prepare(app: State<'_, App>, scan: u32, marks: Vec<Mark>, commands: Vec<String>) -> Result<PlanView, Error> {
+    ask(app, scan, move |s| s.prepare(&marks, &commands)).await
+}
+
+#[tauri::command]
+pub async fn clean(app: State<'_, App>, scan: u32, token: u64) -> Result<Cleaned, Error> {
+    let app = app.0.clone();
+    blocking(move || {
+        let _turn = Turn::take(&app)?;
+        let session = app.store.get(scan)?;
+        let log = Log::default_path(&env()?).ok_or_else(|| other("no place for the action log"))?;
+        app.cancel_clean.store(false, SeqCst);
+        app.cleaned.store(0, SeqCst);
+        app.cleaning.store(true, SeqCst);
+        session.clean(token, &log, &app.cancel_clean, &mut |_| {
+            app.cleaned.fetch_add(1, SeqCst);
+        })
+    })
+    .await
+}
+
+/// How many actions of the current cleanup have ended.
+#[tauri::command]
+pub fn clean_progress(app: State<'_, App>) -> usize {
+    app.0.cleaned.load(SeqCst)
+}
+
+#[tauri::command]
+pub fn cancel_clean(app: State<'_, App>) {
+    app.0.cancel_clean.store(true, SeqCst);
+}
+
+#[tauri::command]
+pub async fn open_bin() -> Result<bool, Error> {
+    blocking(|| Ok(shell::open_bin())).await
+}
+
+#[tauri::command]
+pub async fn reveal(app: State<'_, App>, scan: u32, id: u32) -> Result<bool, Error> {
+    ask(app, scan, move |s| Ok(shell::reveal(&s.path(id)?))).await
+}
