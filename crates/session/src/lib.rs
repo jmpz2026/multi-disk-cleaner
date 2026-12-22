@@ -3,6 +3,7 @@
 pub mod kinds;
 pub mod session;
 pub mod treemap;
+pub mod unknown;
 
 use serde::Serialize;
 use std::sync::{Arc, Mutex};

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+mdc-ai = { path = "../ai" }
 mdc-cleaner = { path = "../cleaner" }
 mdc-rules = { path = "../rules" }
 mdc-scanner = { path = "../scanner" }

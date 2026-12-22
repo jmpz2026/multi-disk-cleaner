@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod commands;
 mod shell;
 
@@ -31,6 +32,13 @@ fn main() {
             commands::cancel_clean,
             commands::open_bin,
             commands::reveal,
+            ai::ai_settings,
+            ai::ai_save,
+            ai::ai_estimate,
+            ai::ai_analyze,
+            ai::ai_progress,
+            ai::ai_cancel,
+            ai::ai_advice,
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

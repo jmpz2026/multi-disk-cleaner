@@ -45,7 +45,7 @@ const es = {
   dismiss: "Cerrar aviso",
   scanning: (d: string) => `Escaneando ${d}`,
   read: (f: string, b: string) => `${f} archivos, ${b} leídos`,
-  files: (n: string) => `${n} archivos`,
+  files: (n: string) => (n === "1" ? "1 archivo" : `${n} archivos`),
   see: (n: number) => (n === 1 ? "Ver el elemento" : `Ver ${n} elementos`),
   more: (n: number) => `Ver ${n} más`,
   idle: (d: number) => (d === 1 ? "Proyecto sin cambios desde hace 1 día" : `Proyecto sin cambios desde hace ${d} días`),
@@ -57,6 +57,29 @@ const es = {
   exit: (c: number | null) => (c === 0 ? "Terminó bien" : c === null ? "Detenido" : `Terminó con error ${c}`),
   freed: (s: string) => `${s} más de espacio libre`,
   noAccess: (n: number) => (n === 1 ? "1 carpeta sin acceso" : `${n} carpetas sin acceso`),
+  ai: "IA", aiSection: "Explicado por IA", aiSectionHint: "Puede equivocarse. Compruébalo tú.",
+  aiExplain: "Explicar carpetas sin clasificar", aiAgain: "Explicar más",
+  aiTitle: "Explicar carpetas con IA", aiSetup: "Elige el proveedor de IA", aiRunning: "Preguntando a la IA",
+  aiProvider: "Proveedor", aiUrl: "Dirección del servidor", aiModel: "Modelo", aiKey: "Clave de API", aiKeyOptional: "Clave de API (opcional)",
+  aiKeySaved: "Guardada", aiKeyPlace: "Se guarda en el Administrador de credenciales de Windows.", aiForget: "Borrar la clave guardada",
+  aiRetention: "Con Claude Opus 5.6, Anthropic conserva los datos 30 días.",
+  aiAgree: "Acepto enviar estos datos a ese servidor", aiSave: "Guardar y ver el costo", aiChange: "Cambiar",
+  aiNothing: "No hay carpetas grandes sin clasificar.", aiStart: "Analizar",
+  aiLocalCost: "Sin costo: el modelo corre en este equipo.", aiNoPrice: "No conocemos el precio de este modelo.",
+  aiRough: "Es una estimación. El proveedor cobra lo que use de verdad.", aiNoSend: "Ya están todas respondidas. No se envía nada.",
+  aiStays: "Los datos no salen de este equipo.", aiStopped: "Análisis detenido", aiStopping: "Deteniendo",
+  aiStoppedCost: "El proveedor puede cobrar también la petición que se detuvo.",
+  aiMayFail: "Son explicaciones, no permisos para borrar. La IA puede equivocarse.",
+  aiProgram: "Programa", aiConfidence: { low: "confianza baja", medium: "confianza media", high: "confianza alta" },
+  aiNames: { claude: "Claude", deepseek: "DeepSeek", openai: "OpenAI", openrouter: "OpenRouter", ollama: "Ollama (en este equipo)", lmstudio: "LM Studio (en este equipo)", custom: "Otro compatible con OpenAI" } as Record<string, string>,
+  aiNotice: (s: string) => `Se enviarán a ${s} las rutas reales de tus carpetas grandes sin clasificar, con nombres, tamaños y fechas. Las rutas pueden incluir tu nombre de usuario. Nunca se envía el contenido de los archivos.`,
+  aiSends: (s: string) => `Se envían rutas, nombres, tamaños y fechas a ${s}. Nunca el contenido.`,
+  aiFolders: (n: number, s: string) => (n === 1 ? `1 carpeta sin clasificar, ${s}` : `${n} carpetas sin clasificar, ${s}`),
+  aiFromCache: (n: number) => (n === 1 ? "1 ya estaba respondida y no se paga otra vez." : `${n} ya estaban respondidas y no se pagan otra vez.`),
+  aiCost: (s: string) => `Costo aproximado: ${s}.`,
+  aiDone: (n: number) => (n === 1 ? "1 carpeta explicada" : `${n} carpetas explicadas`),
+  aiUnanswered: (n: number) => (n === 1 ? "1 carpeta quedó sin respuesta válida." : `${n} carpetas quedaron sin respuesta válida.`),
+  aiUsed: (a: string, b: string) => `Tokens usados: ${a} de entrada y ${b} de salida.`,
 };
 
 export type Texts = typeof es;
@@ -103,7 +126,7 @@ const en: Texts = {
   dismiss: "Close notice",
   scanning: (d) => `Scanning ${d}`,
   read: (f, b) => `${f} files, ${b} read`,
-  files: (n) => `${n} files`,
+  files: (n) => (n === "1" ? "1 file" : `${n} files`),
   see: (n) => (n === 1 ? "Show the item" : `Show ${n} items`),
   more: (n) => `Show ${n} more`,
   idle: (d) => (d === 1 ? "Project unchanged for 1 day" : `Project unchanged for ${d} days`),
@@ -115,6 +138,29 @@ const en: Texts = {
   exit: (c) => (c === 0 ? "Finished" : c === null ? "Stopped" : `Finished with error ${c}`),
   freed: (s) => `${s} more free space`,
   noAccess: (n) => (n === 1 ? "1 folder without access" : `${n} folders without access`),
+  ai: "AI", aiSection: "Explained by AI", aiSectionHint: "It can be wrong. Check it yourself.",
+  aiExplain: "Explain unclassified folders", aiAgain: "Explain more",
+  aiTitle: "Explain folders with AI", aiSetup: "Choose the AI provider", aiRunning: "Asking the AI",
+  aiProvider: "Provider", aiUrl: "Server address", aiModel: "Model", aiKey: "API key", aiKeyOptional: "API key (optional)",
+  aiKeySaved: "Saved", aiKeyPlace: "It is kept in the Windows Credential Manager.", aiForget: "Delete the saved key",
+  aiRetention: "With Claude Opus 5.6, Anthropic keeps the data for 30 days.",
+  aiAgree: "I agree to send this data to that server", aiSave: "Save and see the cost", aiChange: "Change",
+  aiNothing: "There are no large unclassified folders.", aiStart: "Analyze",
+  aiLocalCost: "No cost: the model runs on this computer.", aiNoPrice: "We do not know the price of this model.",
+  aiRough: "This is an estimate. The provider charges what it really uses.", aiNoSend: "All of them are already answered. Nothing is sent.",
+  aiStays: "The data does not leave this computer.", aiStopped: "Analysis stopped", aiStopping: "Stopping",
+  aiStoppedCost: "The provider may also charge the request that was stopped.",
+  aiMayFail: "These are explanations, not permission to delete. The AI can be wrong.",
+  aiProgram: "Program", aiConfidence: { low: "low confidence", medium: "medium confidence", high: "high confidence" },
+  aiNames: { claude: "Claude", deepseek: "DeepSeek", openai: "OpenAI", openrouter: "OpenRouter", ollama: "Ollama (on this computer)", lmstudio: "LM Studio (on this computer)", custom: "Other compatible with OpenAI" },
+  aiNotice: (s) => `The real paths of your large unclassified folders will be sent to ${s}, with names, sizes and dates. Paths can include your user name. File content is never sent.`,
+  aiSends: (s) => `Paths, names, sizes and dates are sent to ${s}. Never the content.`,
+  aiFolders: (n, s) => (n === 1 ? `1 unclassified folder, ${s}` : `${n} unclassified folders, ${s}`),
+  aiFromCache: (n) => (n === 1 ? "1 was already answered and is not paid again." : `${n} were already answered and are not paid again.`),
+  aiCost: (s) => `Approximate cost: ${s}.`,
+  aiDone: (n) => (n === 1 ? "1 folder explained" : `${n} folders explained`),
+  aiUnanswered: (n) => (n === 1 ? "1 folder got no valid answer." : `${n} folders got no valid answer.`),
+  aiUsed: (a, b) => `Tokens used: ${a} in and ${b} out.`,
 };
 
 export const texts: Record<Lang, Texts> = { es, en };
@@ -153,10 +199,25 @@ const errors: Record<string, [string, string]> = {
   "not-found": ["Ese elemento ya no está disponible. Escanea otra vez.", "That item is no longer available. Scan again."],
   "stale-scan": ["Esos datos son de un escaneo anterior. Escanea otra vez.", "That belongs to an earlier scan. Scan again."],
   "stale-plan": ["Esa confirmación ya no vale. Revisa la lista otra vez.", "That confirmation is no longer valid. Review the list again."],
+  "bad-url": ["La dirección no vale. Usa https, o http solo para este equipo.", "The address is not valid. Use https, or http only for this computer."],
+  "no-key": ["Falta la clave de API de ese servidor.", "The API key of that server is missing."],
+  "not-accepted": ["Todavía no aceptaste enviar datos a ese servidor.", "You have not agreed to send data to that server yet."],
+  "bad-key": ["El proveedor no aceptó la clave.", "The provider did not accept the key."],
+  "no-credit": ["Tu cuenta del proveedor no tiene saldo.", "Your provider account has no credit."],
+  "model-not-found": ["El proveedor no conoce ese modelo. Revisa su nombre y la dirección.", "The provider does not know that model. Check its name and the address."],
+  "rate-limit": ["El proveedor está limitando las peticiones. Prueba más tarde: lo ya respondido no se paga otra vez.", "The provider is limiting requests. Try later: what is already answered is not paid again."],
+  unreachable: ["No se pudo conectar con el servidor.", "The server could not be reached."],
+  timeout: ["El servidor tardó demasiado.", "The server took too long."],
+  refused: ["El modelo se negó a responder por algunas carpetas.", "The model refused to answer about some folders."],
+  "cut-off": ["La respuesta llegó cortada para algunas carpetas.", "The answer was cut off for some folders."],
+  "bad-answer": ["El modelo no respondió con el formato pedido en algunas carpetas.", "The model did not answer in the requested format for some folders."],
+  http: ["El servidor respondió con un error.", "The server answered with an error."],
+  "ai-busy": ["Ya hay un análisis en curso.", "An analysis is already running."],
 };
 
 export function errorText(e: ApiError, lang: Lang): string {
   const known = errors[e.code]?.[lang === "es" ? 0 : 1];
+  if (known && e.code === "http") return `${known} (${e.detail})`;
   return known ?? (lang === "es" ? `Algo falló: ${e.detail ?? e.code}` : `Something failed: ${e.detail ?? e.code}`);
 }
 
@@ -171,6 +232,12 @@ export function formatSize(bytes: number, lang: Lang): string {
   const digits = u === 0 || v >= 100 ? 0 : 1;
   const n = v.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${bytes < 0 ? "-" : ""}${n} ${units[u]}`;
+}
+
+/** Small amounts keep two useful digits. */
+export function formatCost(usd: number, lang: Lang): string {
+  if (usd > 0 && usd < 0.0001) return `< ${(0.0001).toLocaleString(lang, { maximumSignificantDigits: 1 })} USD`;
+  return `${usd.toLocaleString(lang, usd < 0.1 ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
 }
 
 export const LangContext = createContext<Lang>("es");

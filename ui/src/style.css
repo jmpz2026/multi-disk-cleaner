@@ -153,4 +153,18 @@ canvas:focus-visible{outline-offset:-2px}
 .chip.k-programs{background:var(--t0)} .chip.k-media{background:var(--t1)} .chip.k-code{background:var(--t2)} .chip.k-other{background:var(--none)}
 .pad{padding:12px;color:var(--ink2);margin:0}
 .gap{width:17px;flex:none}
+.ask{padding:0 12px 10px}
+.it.said{padding-left:12px;border-top:1px solid var(--line)}
+.advice p{margin:3px 0;color:var(--ink2)}
+.it .advice small,.detail .advice small{display:inline}
+.tag{border:1px solid var(--ink2);border-radius:3px;padding:0 4px;font-size:11px;color:var(--ink)}
+.risk{display:inline-flex;gap:6px;align-items:center;margin-top:2px}
+form{display:contents}
+.ai>label:not(.tick){display:grid;gap:4px;margin:10px 0}
+.ai input:not([type=checkbox]){font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:32px;padding:4px 8px;width:100%}
+.ai p{margin:8px 0}
+.ai .warn p:first-child{margin-top:0}
+.advice small{white-space:nowrap}
+.tick{display:flex;gap:9px;align-items:flex-start}
+.tick input{width:17px;height:17px;margin:1px 0 0;accent-color:var(--ink);flex:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

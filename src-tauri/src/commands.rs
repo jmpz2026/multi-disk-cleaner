@@ -1,6 +1,7 @@
 //! Everything the interface can call. It sends scan numbers, item numbers and rule names, never paths
 //! to delete nor command lines.
 
+use crate::ai::Ai;
 use crate::shell;
 use mdc_cleaner::{bin, Log};
 use mdc_rules::{rule, winapp2, Env, Protected, RuleSet, Verdict};
@@ -26,11 +27,20 @@ struct Inner {
     scan: Mutex<Arc<Progress>>,
     cancel_clean: AtomicBool,
     cleaned: AtomicUsize,
+    ai: Arc<Ai>,
 }
 
 impl App {
     pub fn cleaning(&self) -> bool {
         self.0.cleaning.load(SeqCst)
+    }
+
+    pub fn ai(&self) -> Arc<Ai> {
+        self.0.ai.clone()
+    }
+
+    pub fn session(&self, scan: u32) -> Result<Arc<Session>, Error> {
+        self.0.store.get(scan)
     }
 }
 
@@ -53,7 +63,7 @@ impl Drop for Turn {
     }
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
 }
 
@@ -61,7 +71,7 @@ fn other(e: impl std::fmt::Display) -> Error {
     Error::Other(e.to_string())
 }
 
-fn env() -> Result<Env, Error> {
+pub fn env() -> Result<Env, Error> {
     Env::system().ok_or_else(|| other("Windows did not report the known folders"))
 }
 
@@ -118,6 +128,8 @@ pub async fn scan(handle: AppHandle, app: State<'_, App>, letter: char, fast: bo
         if !shell::volumes().iter().any(|v| v.letter == letter) {
             return Err(Error::NotFound);
         }
+        // Its answers would be about the old scan.
+        app.ai.cancel();
         let progress = Arc::new(Progress::default());
         *app.scan.lock().unwrap() = progress.clone();
         let found = if fast { helper::scan_elevated(letter, &progress) } else { walk::scan(&target(letter), &progress) };

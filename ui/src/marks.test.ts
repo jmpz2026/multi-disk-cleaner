@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { diskParts, markCommand, markedSize, markGroup, markOne, noMarks } from "./marks";
+import { AI_RULE, diskParts, markCommand, markedSize, markGroup, markOne, noMarks } from "./marks";
 
 const safe = { rule: "npm", verdict: "safe" as const };
 const one = { size: 5, rule: "npm", verdict: "safe" as const };
@@ -31,4 +31,10 @@ test("the parts of the disk always add up", () => {
   const m = markOne(noMarks, 1, { size: 10, rule: "r", verdict: "review" }, true);
   const parts = Object.fromEntries(diskParts(100, 30, 62, { safe: 5, review: 15, keep: 8 }, m));
   expect(parts).toEqual({ unseen: 8, none: 34, keep: 8, review: 5, safe: 5, cut: 10, free: 30 });
+});
+
+test("a folder marked because of the AI leaves the size of the rules alone", () => {
+  const m = markOne(noMarks, 1, { size: 10, rule: AI_RULE, verdict: "review" }, true);
+  const parts = Object.fromEntries(diskParts(100, 20, 80, { safe: 5, review: 15, keep: 0 }, m));
+  expect(parts).toMatchObject({ review: 15, safe: 5, cut: 10, none: 50 });
 });

@@ -3,7 +3,7 @@ import { api, type Cell, type Detail } from "./api";
 import { Choice } from "./App";
 import { hitCell, paint } from "./draw";
 import { useTexts } from "./i18n";
-import { Chip, Icon, PathText } from "./icons";
+import { AdviceText, Chip, Icon, PathText } from "./icons";
 import type { Marks } from "./marks";
 
 export type ColorBy = "verdict" | "kind";
@@ -133,6 +133,7 @@ export function MapPane(p: Props) {
             ) : (
               <p>{detail.mix.safe + detail.mix.review + detail.mix.keep > 0 ? t.inside : t.noRule}</p>
             )}
+            {!rule && detail.advice && <AdviceText advice={detail.advice} />}
             {detail.row.unreadable && <p>{t.unreadable}</p>}
           </div>
           <div className="side">

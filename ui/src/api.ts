@@ -13,6 +13,21 @@ export type Page<T> = { total: number; rows: T[] };
 export type RuleText = { title: Text; effect: Text; regen: Text | null };
 export type Detail = {
   row: Row; path: string; files: number; steps: { id: number; name: string }[]; mix: Mix; rule: RuleText | null; idle_days: number | null;
+  advice: Advice | null;
+};
+export type Advice = { what: string; program: string; risk: "review" | "keep"; consequence: string; confidence: "low" | "medium" | "high" };
+export type Advised = { id: number; path: string; size: number; synced: boolean; advice: Advice };
+export type AiProvider = {
+  id: string; base_url: string; fixed_url: boolean; model: string; models: string[]; server: string | null; has_key: boolean; accepted: boolean;
+};
+export type AiSettings = { current: string | null; providers: AiProvider[] };
+export type AiChange = { provider: string; base_url: string; model: string; key: string | null; accept: string | null };
+export type Usage = { input: number; output: number };
+export type AiOffer = {
+  server: string; model: string; local: boolean; folders: number; size: number; cached: number; estimate: { usage: Usage; cost: number | null };
+};
+export type AiResult = {
+  explained: number; from_cache: number; unanswered: number; usage: Usage; cost: number | null; cancelled: boolean; error: ApiError | null;
 };
 export type Cell = {
   id: number | null; parent: number; name: string; size: number; x: number; y: number; w: number; h: number;
@@ -26,7 +41,7 @@ export type Item = { id: number; path: string; size: number; idle_days: number |
 export type Reason = string | Record<string, string>;
 export type PlanView = {
   token: number;
-  items: { path: string; verdict: Verdict; size: number; synced: boolean; effect: Text }[];
+  items: { path: string; verdict: Verdict; size: number; synced: boolean; effect: Text; ai: boolean }[];
   refused: { path: string; reason: Reason }[];
   commands: CommandInfo[];
   size: number;
@@ -40,7 +55,7 @@ export type Outcome =
   | { "command-done": { code: number | null; freed: number; output: string } };
 export type Done = { what: string; size: number; outcome: Outcome };
 export type Cleaned = { done: Done[]; error: string | null };
-export type ApiError = { code: string; detail?: string };
+export type ApiError = { code: string; detail?: string | number };
 
 export function asError(e: unknown): ApiError {
   if (e && typeof e === "object" && "code" in e) return e as ApiError;
@@ -69,4 +84,11 @@ export const api = {
   cancelClean: () => invoke<void>("cancel_clean"),
   openBin: () => invoke<boolean>("open_bin"),
   reveal: (scan: number, id: number) => invoke<boolean>("reveal", { scan, id }),
+  aiSettings: () => invoke<AiSettings>("ai_settings"),
+  aiSave: (change: AiChange) => invoke<AiSettings>("ai_save", { change }),
+  aiEstimate: (scan: number, lang: "es" | "en") => invoke<AiOffer>("ai_estimate", { scan, lang }),
+  aiAnalyze: (scan: number, lang: "es" | "en", server: string, model: string) => invoke<AiResult>("ai_analyze", { scan, lang, server, model }),
+  aiProgress: () => invoke<number>("ai_progress"),
+  aiCancel: () => invoke<void>("ai_cancel"),
+  aiAdvice: (scan: number) => invoke<Advised[]>("ai_advice", { scan }),
 };

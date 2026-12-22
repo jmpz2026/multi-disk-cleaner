@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, asError, type ApiError, type Drive, type PlanView, type Summary } from "./api";
+import { AiDialog } from "./AiDialog";
 import { CleanDialog } from "./CleanDialog";
 import { DiskStrip } from "./DiskStrip";
 import { FolderTree } from "./FolderTree";
@@ -33,6 +34,9 @@ export function App() {
   const [root, setRoot] = useState(0);
   const [colorBy, setColorBy] = useState<ColorBy>("verdict");
   const [marks, setMarks] = useState<Marks>(noMarks);
+  const [asking, setAsking] = useState(false);
+  /** Changes when there are new AI answers. */
+  const [answers, setAnswers] = useState(0);
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [showTree, setShowTree] = useState(true);
@@ -169,17 +173,18 @@ export function App() {
               <FolderTree key={`tree-${summary.scan}-${version}`} scan={summary.scan} selected={selected} onSelect={setSelected}
                 onEnter={setRoot} onHide={() => setShowTree(false)} onError={fail} />
             )}
-            <MapPane scan={summary.scan} version={version} root={root} selected={selected} marks={marks} colorBy={colorBy}
+            <MapPane scan={summary.scan} version={version + answers} root={root} selected={selected} marks={marks} colorBy={colorBy}
               onColorBy={setColorBy} onSelect={setSelected} onRoot={setRoot} onError={fail}
               onShowTree={showTree ? null : () => setShowTree(true)} onShowRecs={showRecs ? null : () => setShowRecs(true)} />
             {showRecs && (
               <Recommendations key={`recs-${summary.scan}-${version}`} scan={summary.scan} marks={marks} onMarks={setMarks} onSelect={setSelected}
-                onReview={review} busy={preparing} onHide={() => setShowRecs(false)} onError={fail} />
+                onReview={review} answers={answers} onAskAi={() => setAsking(true)} busy={preparing} onHide={() => setShowRecs(false)} onError={fail} />
             )}
           </>
         )}
       </main>
 
+      {asking && summary && <AiDialog scan={summary.scan} onClose={(any) => { setAsking(false); if (any) setAnswers((n) => n + 1); }} />}
       {plan && summary && <CleanDialog scan={summary.scan} plan={plan} onCancel={() => setPlan(null)} onDone={cleaned} />}
     </LangContext>
   );

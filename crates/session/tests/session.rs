@@ -189,6 +189,53 @@ fn cleaned_items_leave_the_view_and_can_be_restored() {
     fs::remove_file(bin.with_file_name(record)).unwrap();
 }
 
+fn said(risk: mdc_ai::Risk) -> mdc_ai::Advice {
+    let t = String::from;
+    mdc_ai::Advice { what: t("w"), program: t(""), risk, consequence: t("c"), confidence: mdc_ai::Confidence::Low }
+}
+
+#[test]
+fn only_unknown_folders_are_described() {
+    let d = Dir::new();
+    for (p, n) in [("box/in/f.bin", 60_000), ("box/out/g.ISO", 80_000), ("games/a/1.pak", 70_000), ("games/b/2.pak", 65_000)] {
+        fs::create_dir_all(d.0.join(p).parent().unwrap()).unwrap();
+        fs::write(d.0.join(p), vec![1u8; n]).unwrap();
+    }
+    let s = d.session();
+    let found = s.unknown(50_000);
+    let names: Vec<String> = found.iter().map(|f| f.path.replace(&format!("{}\\", d.0.display()), "")).collect();
+    // "box" holds a judged folder, and "games" is only a shelf: their content is described instead.
+    assert_eq!(names, ["plain", "box\\out", "games\\a", "games\\b"]);
+    assert_eq!((found[1].types[0].0.as_str(), &found[1].children[..], found[1].files), ("iso", &["g.ISO".to_string()][..], 1));
+    assert!(found[1].newest.as_ref().is_some_and(|m| m.len() == 7));
+    assert_eq!(s.unknown(150_000).len(), 1);
+}
+
+#[test]
+fn an_ai_answer_offers_a_folder_but_never_beats_a_rule() {
+    use mdc_ai::Risk;
+    let d = Dir::new();
+    fs::create_dir_all(d.0.join("box/in")).unwrap();
+    fs::write(d.0.join("box/in/f.bin"), vec![1u8; 80_000]).unwrap();
+    fs::create_dir(d.0.join("other")).unwrap();
+    let s = d.session();
+    let at = |p: &[&str]| id(&s, p);
+    let (plain, keep, boxed, other) = (at(&["plain"]), at(&["keep"]), at(&["box"]), at(&["other"]));
+    // Even an answer for something a rule covers changes nothing.
+    s.advise(vec![(plain, said(Risk::Review)), (keep, said(Risk::Review)), (boxed, said(Risk::Review)), (other, said(Risk::Keep)), (at(&["keep", "k.bin"]), said(Risk::Review))]);
+    let p = prepare(&s, &[(plain, true), (keep, true), (boxed, true), (other, true), (at(&["keep", "k.bin"]), true)]);
+    assert_eq!(p.items.len(), 1);
+    assert!(p.items[0].ai && p.items[0].verdict == Verdict::Review && p.items[0].effect.en == "c");
+    assert_eq!(p.refused.len(), 4);
+    assert!(p.refused.iter().all(|r| r.reason == Reason::NotOffered));
+    assert_eq!(prepare(&s, &[(plain, false)]).refused[0].reason, Reason::NeedsAcknowledgement);
+    // It is an explanation, not a verdict.
+    let inside = s.detail(at(&["plain", "deep"])).unwrap();
+    assert!(inside.row.verdict.is_none() && inside.advice.is_some());
+    assert_eq!(s.summary().mix.review, s.detail(at(&["review"])).unwrap().row.size);
+    assert_eq!(s.advised()[0].id, plain);
+}
+
 #[test]
 fn names_travel_to_the_interface_as_agreed() {
     let j = |v| serde_json::to_string(&v).unwrap();

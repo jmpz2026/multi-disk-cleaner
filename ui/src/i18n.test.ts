@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { errorText, formatSize, reasons, reasonText, texts } from "./i18n";
+import { errorText, formatCost, formatSize, reasons, reasonText, texts } from "./i18n";
 
 const kebab = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 
@@ -20,6 +20,19 @@ test("every reason and error of the Rust code has a text", () => {
   expect(Object.keys(reasons).sort()).toEqual(all.sort());
   for (const code of variants("../crates/session/src/lib.rs", "Error").filter((c) => c !== "other" && c !== "cancelled"))
     expect(errorText({ code }, "en"), code).not.toContain("Something failed");
+});
+
+test("every AI error has a text", () => {
+  const all = variants("../crates/ai/src/lib.rs", "Error");
+  expect(all).toContain("bad-key");
+  for (const code of all) for (const lang of ["es", "en"] as const) expect(errorText({ code }, lang), code).not.toMatch(/Something failed|Algo falló/);
+  expect(errorText({ code: "http", detail: 500 }, "en")).toContain("500");
+});
+
+test("small costs are not shown as zero", () => {
+  expect(formatCost(0.0175, "es")).toBe("0,018 USD");
+  expect(formatCost(0.7, "en")).toBe("0.70 USD");
+  expect(formatCost(0.00001, "en")).toBe("< 0.0001 USD");
 });
 
 test("reasons with a detail show it", () => {

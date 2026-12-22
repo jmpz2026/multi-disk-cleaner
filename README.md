@@ -12,7 +12,7 @@
 Otros programas te enseñan qué ocupa espacio. **Multi Disk Cleaner te dice además qué puedes borrar**, qué pasa si lo borras y cómo se recupera.
 
 > [!NOTE]
-> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. Las explicaciones con IA y el instalador [vienen después](#estado).
+> El proyecto está en desarrollo. Ya escanea, clasifica y limpia, desde una ventana o desde la terminal. También puede explicar con IA lo que ninguna regla conoce. El instalador [viene después](#estado).
 
 ## Cómo funciona
 
@@ -32,7 +32,7 @@ Cada carpeta conocida recibe una de estas respuestas:
 | 🟡 **Revisar** | Probablemente sobra, pero lo decides tú | Modelos de Ollama, entornos de Python |
 | 🔴 **No tocar** | Perderías algo que no vuelve | El disco de Docker, jars de Maven instalados a mano |
 
-Lo que ninguna regla reconoce se queda sin clasificar y no se ofrece para limpiar.
+Lo que ninguna regla reconoce se queda sin clasificar. Puedes pedir a una IA que te lo explique.
 
 ## Míralo en acción
 
@@ -90,17 +90,27 @@ Después de `--rule` va el nombre de una regla propia, como los que muestra `mdc
 
 La excepción son los comandos oficiales, como `pip cache purge`, que se piden con `--command`. No usan la Papelera, y el programa lo avisa antes de ejecutarlos.
 
+## Explicaciones con IA
+
+Es opcional y solo funciona desde la ventana. Eliges el proveedor: Claude, DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio u otro compatible con OpenAI. Con Ollama o LM Studio en tu equipo, el programa no envía los datos fuera.
+
+- **Tú decides cuándo.** Antes de enviar ves cuántas carpetas son, a qué servidor van y un costo aproximado, si conocemos el precio del modelo.
+- **Qué se envía:** rutas reales, nombres, tamaños y fechas de carpetas de 100 MiB o más que ninguna regla conoce. Las rutas pueden incluir tu nombre de usuario. Nunca se envía el contenido de los archivos.
+- **La IA solo explica.** Nunca marca algo como seguro ni borra nada. Como mucho, te deja marcar una carpeta para revisarla y moverla a la Papelera.
+- **No pagas dos veces** por una carpeta que no ha cambiado: la respuesta se guarda en tu equipo.
+- **Tu clave** queda en el Administrador de credenciales de Windows.
+
+Aún no se ha probado con proveedores reales, solo con servidores simulados.
+
 ## Estado
 
 - [x] Escáner: modo rápido (lee la tabla de archivos de NTFS) y modo normal
 - [x] Reglas propias y rutas protegidas, más una parte de Winapp2
 - [x] Limpieza con Papelera, comandos oficiales y registro
 - [x] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
-- [ ] Explicaciones con IA para lo desconocido, con el proveedor que elijas
+- [x] Explicaciones con IA para lo desconocido, con el proveedor que elijas
 - [ ] Historial, chat y archivos duplicados
 - [ ] Instalador
-
-La IA solo podrá explicar: nunca marcará algo como seguro ni borrará nada.
 
 ## Licencia
 

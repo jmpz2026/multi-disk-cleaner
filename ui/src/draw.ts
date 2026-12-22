@@ -128,11 +128,11 @@ export function paint(canvas: HTMLCanvasElement, box: { w: number; h: number }, 
       g.strokeRect(chosen.x + 2, chosen.y + 2, chosen.w - 4, chosen.h - 4);
     }
     if (chosen.id !== null && o.marks.has(chosen.id) && chosen.w > 16 && chosen.h > 16) {
-      // The ring covers the dashes of a marked tile, so draw them again inside it.
+      // The ring covers the dashes of a marked tile, so draw them again just inside it, clear of the name.
       g.strokeStyle = color("ink");
       g.lineWidth = 2;
       g.setLineDash([5, 4]);
-      g.strokeRect(chosen.x + 6, chosen.y + 6, chosen.w - 12, chosen.h - 12);
+      g.strokeRect(chosen.x + 4.5, chosen.y + 4.5, chosen.w - 9, chosen.h - 9);
       g.setLineDash([]);
     }
   }

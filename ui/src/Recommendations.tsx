@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Group, type Item, type Page, type Verdict } from "./api";
+import { api, type Advised, type Group, type Item, type Page, type Verdict } from "./api";
 import { useTexts } from "./i18n";
-import { Chip, Icon, PathText } from "./icons";
-import { markCommand, markedSize, markGroup, markOne, noMarks, type Marks } from "./marks";
+import { AdviceText, Chip, Icon, PathText } from "./icons";
+import { AI_RULE, markCommand, markedSize, markGroup, markOne, noMarks, type Marks } from "./marks";
 
 const verdicts: Verdict[] = ["safe", "review", "keep"];
 
 type Props = {
   scan: number; marks: Marks; onMarks: (f: (m: Marks) => Marks) => void; onSelect: (id: number) => void;
-  onReview: () => void; busy: boolean; onHide: () => void; onError: (e: unknown) => void;
+  onReview: () => void; answers: number; onAskAi: () => void; busy: boolean; onHide: () => void; onError: (e: unknown) => void;
 };
 
-export function Recommendations({ scan, marks, onMarks, onSelect, onReview, busy, onHide, onError }: Props) {
+export function Recommendations({ scan, marks, onMarks, onSelect, onReview, answers, onAskAi, busy, onHide, onError }: Props) {
   const { t, size } = useTexts();
   const [groups, setGroups] = useState<Group[] | null>(null);
   useEffect(() => {
@@ -21,6 +21,15 @@ export function Recommendations({ scan, marks, onMarks, onSelect, onReview, busy
       old = true;
     };
   }, [scan, onError]);
+
+  const [advised, setAdvised] = useState<Advised[]>([]);
+  useEffect(() => {
+    let old = false;
+    api.aiAdvice(scan).then((a) => !old && setAdvised(a), onError);
+    return () => {
+      old = true;
+    };
+  }, [scan, answers, onError]);
 
   const any = marks.items.size + marks.commands.size > 0;
   const total = markedSize(marks);
@@ -61,6 +70,32 @@ export function Recommendations({ scan, marks, onMarks, onSelect, onReview, busy
             </div>
           );
         })}
+        {groups && (
+          <div>
+            <div className="sec">
+              <h2>{t.aiSection}</h2>
+              {advised.length > 0 && <span style={{ color: "var(--ink2)", fontSize: 13 }}>{t.aiSectionHint}</span>}
+            </div>
+            <div className="ask"><button className="btn" onClick={onAskAi}>{advised.length ? t.aiAgain : t.aiExplain}</button></div>
+            {advised.map((a) => (
+              <label key={a.id} className="it said" onClick={() => onSelect(a.id)}>
+                {a.advice.risk === "review" ? (
+                  <input type="checkbox" checked={marks.items.has(a.id)}
+                    onChange={(e) => { const want = e.target.checked; onMarks((m) => markOne(m, a.id, { size: a.size, verdict: "review", rule: AI_RULE }, want)); }} />
+                ) : (
+                  <span className="gap" />
+                )}
+                <span className="p">
+                  <PathText path={a.path} />
+                  <AdviceText advice={a.advice} />
+                  <span className="risk"><Chip verdict={a.advice.risk} /> {t[a.advice.risk]}</span>
+                  {a.synced && <small><b>{t.synced}</b></small>}
+                </span>
+                <span className="num">{size(a.size)}</span>
+              </label>
+            ))}
+          </div>
+        )}
       </div>
       <div className="foot">
         <button className="btn main" disabled={!any || busy} onClick={onReview}>{!any ? t.nothing : total ? t.clean(size(total)) : t.reviewClean}</button>

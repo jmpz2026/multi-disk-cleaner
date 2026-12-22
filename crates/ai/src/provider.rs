@@ -1,0 +1,199 @@
+use crate::{prompt, Error, Usage};
+use anthropic::types::beta::messages::{
+    BetaEffortLevel, BetaFallbacksParam, BetaJsonOutputFormat, BetaMessageParam, BetaOutputConfig, BetaStopReason, MessageCreateParams,
+};
+use anthropic::{ApiErrorKind, CallError};
+use reqwest::{redirect::Policy, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// A model on this computer can be slow.
+const PATIENCE: Duration = Duration::from_secs(600);
+const CONNECT: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Claude,
+    /// Any server with the chat completions interface of OpenAI.
+    OpenAi,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Target {
+    pub kind: Kind,
+    pub base_url: String,
+    pub model: String,
+}
+
+impl Target {
+    /// Only HTTPS, or plain HTTP to this computer. No user name, query or fragment.
+    fn url(&self) -> Option<Url> {
+        let u = Url::parse(self.base_url.trim()).ok()?;
+        let plain = u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.fragment().is_none();
+        let allowed = u.scheme() == "https" || u.scheme() == "http" && here(&u);
+        (plain && allowed && u.host_str().is_some()).then_some(u)
+    }
+
+    /// Scheme, host and port. Keys and the privacy notice belong to it.
+    pub fn server(&self) -> Option<String> {
+        self.url().map(|u| u.origin().ascii_serialization())
+    }
+
+    pub fn local(&self) -> bool {
+        self.url().is_some_and(|u| here(&u))
+    }
+}
+
+fn here(u: &Url) -> bool {
+    matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
+/// What came back, and what it used even if it was no good.
+pub(crate) type Reply = (Usage, Result<String, Error>);
+
+pub(crate) enum Client {
+    Claude { client: anthropic::Client, model: String },
+    OpenAi { client: reqwest::Client, url: String, model: String, key: Option<String> },
+}
+
+impl Client {
+    pub fn new(t: &Target, key: Option<&str>) -> Result<Client, Error> {
+        let url = t.url().ok_or(Error::BadUrl)?;
+        let base = url.as_str().trim_end_matches('/').to_string();
+        let model = t.model.trim().to_string();
+        if model.is_empty() {
+            return Err(Error::ModelNotFound);
+        }
+        let key = key.map(str::trim).filter(|k| !k.is_empty());
+        if key.is_none() && !t.local() {
+            return Err(Error::NoKey);
+        }
+        Ok(match t.kind {
+            Kind::Claude => {
+                // The builder reads no environment variables, so nothing can move the server.
+                let client = anthropic::Client::builder()
+                    .api_key(key.ok_or(Error::NoKey)?)
+                    .base_url(base)
+                    .max_redirects(0)
+                    .timeout(PATIENCE)
+                    .build()
+                    .map_err(|_| Error::BadKey)?;
+                Client::Claude { client, model }
+            }
+            Kind::OpenAi => {
+                // A redirect could take the key and the paths somewhere else.
+                let client = reqwest::Client::builder().redirect(Policy::none()).timeout(PATIENCE).connect_timeout(CONNECT);
+                let client = client.build().map_err(|_| Error::Unreachable)?;
+                Client::OpenAi { client, url: format!("{base}/chat/completions"), model, key: key.map(str::to_string) }
+            }
+        })
+    }
+
+    pub async fn ask(&self, system: &str, user: &str) -> Reply {
+        match self {
+            Client::Claude { client, model } => claude(client, model, system, user).await,
+            Client::OpenAi { client, url, model, key } => openai(client, url, model, key.as_deref(), system, user).await,
+        }
+    }
+}
+
+async fn claude(client: &anthropic::Client, model: &str, system: &str, user: &str) -> Reply {
+    let output = BetaOutputConfig::new().effort(BetaEffortLevel::Low).format(BetaJsonOutputFormat::new(prompt::schema()));
+    let mut params = MessageCreateParams::new(model, [BetaMessageParam::user(user)], 16_000).system(system).output_config(output);
+    // Haiku has no server-side fallback.
+    if !model.contains("haiku") {
+        params = params.add_beta("server-side-fallback-2026-07-01").fallbacks(BetaFallbacksParam::Default);
+    }
+    let m = match client.beta().messages().create(params).await {
+        Ok(m) => m,
+        Err(e) => return (Usage::default(), Err(claude_error(&e))),
+    };
+    let n = |v: i64| v.max(0) as u64;
+    let u = &m.usage;
+    let cached = n(u.cache_creation_input_tokens.unwrap_or(0)) + n(u.cache_read_input_tokens.unwrap_or(0));
+    let usage = Usage { input: n(u.input_tokens) + cached, output: n(u.output_tokens) };
+    let text = match m.stop_reason {
+        Some(BetaStopReason::EndTurn) => Ok(m.text()),
+        Some(BetaStopReason::Refusal) => Err(Error::Refused),
+        Some(BetaStopReason::MaxTokens | BetaStopReason::ModelContextWindowExceeded) => Err(Error::CutOff),
+        _ => Err(Error::BadAnswer),
+    };
+    (usage, text)
+}
+
+fn claude_error(e: &CallError) -> Error {
+    match e {
+        CallError::Api(a) => match a.kind() {
+            ApiErrorKind::RateLimit | ApiErrorKind::Overloaded => Error::RateLimit,
+            _ => by_status(a.status().as_u16()),
+        },
+        CallError::Timeout(_) => Error::Timeout,
+        CallError::Connection(_) => Error::Unreachable,
+        CallError::Request(_) => Error::BadKey,
+        _ => Error::BadAnswer,
+    }
+}
+
+fn by_status(s: u16) -> Error {
+    match s {
+        401 | 403 => Error::BadKey,
+        402 => Error::NoCredit,
+        404 => Error::ModelNotFound,
+        408 | 504 => Error::Timeout,
+        429 | 529 => Error::RateLimit,
+        s => Error::Http(s),
+    }
+}
+
+async fn openai(client: &reqwest::Client, url: &str, model: &str, key: Option<&str>, system: &str, user: &str) -> Reply {
+    let mut body = json!({
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_object"},
+        "stream": false,
+    });
+    let none = Usage::default();
+    let mut waits = 0;
+    let answer: Value = loop {
+        let mut r = client.post(url).json(&body);
+        if let Some(k) = key {
+            r = r.bearer_auth(k);
+        }
+        let failed = |e: reqwest::Error| if e.is_timeout() { Error::Timeout } else { Error::Unreachable };
+        let r = match r.send().await {
+            Ok(r) => r,
+            Err(e) => return (none, Err(failed(e))),
+        };
+        let status = r.status();
+        // Not every server knows the JSON mode. The answer is checked here anyway.
+        if status == StatusCode::BAD_REQUEST && body.as_object_mut().is_some_and(|b| b.remove("response_format").is_some()) {
+            continue;
+        }
+        if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE) && waits < 2 {
+            waits += 1;
+            let asked = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+            tokio::time::sleep(Duration::from_secs(asked.unwrap_or(2 * waits).min(30))).await;
+            continue;
+        }
+        if !status.is_success() {
+            return (none, Err(by_status(status.as_u16())));
+        }
+        match r.json().await {
+            Ok(v) => break v,
+            Err(e) if e.is_timeout() => return (none, Err(Error::Timeout)),
+            Err(_) => return (none, Err(Error::BadAnswer)),
+        }
+    };
+    let n = |k: &str| answer["usage"][k].as_u64().unwrap_or(0);
+    let usage = Usage { input: n("prompt_tokens"), output: n("completion_tokens") };
+    let choice = &answer["choices"][0];
+    let text = match choice["finish_reason"].as_str() {
+        Some("length") => Err(Error::CutOff),
+        Some("content_filter") => Err(Error::Refused),
+        _ if choice["message"]["refusal"].is_string() => Err(Error::Refused),
+        _ => choice["message"]["content"].as_str().map(str::to_string).ok_or(Error::BadAnswer),
+    };
+    (usage, text)
+}

@@ -1,7 +1,8 @@
 use crate::kinds::{self, Kind};
 use crate::treemap::{squarify, Rect};
 use crate::Error;
-use mdc_cleaner::plan::{Outcome, Report};
+use mdc_ai::{Advice, Risk};
+use mdc_cleaner::plan::{Outcome, Report, AI_RULE};
 use mdc_cleaner::{bin, check, command, prepare, run, Log, Plan, Reason, Selection};
 use mdc_rules::rule::Text;
 use mdc_rules::{classify, Hit, RuleSet, Verdict};
@@ -13,7 +14,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock, RwLock};
 
-const DAY: u64 = 24 * 3600 * 10_000_000;
+pub(crate) const DAY: u64 = 24 * 3600 * 10_000_000;
 /// Rows of one page, whatever the interface asks for.
 const PAGE: usize = 500;
 /// Rectangles of one treemap.
@@ -95,6 +96,18 @@ pub struct Detail {
     pub mix: Mix,
     pub rule: Option<RuleText>,
     pub idle_days: Option<u64>,
+    /// What the AI said about this folder or the one that holds it. Never a verdict.
+    pub advice: Option<Advice>,
+}
+
+/// A folder the AI explained.
+#[derive(Serialize)]
+pub struct Advised {
+    pub id: u32,
+    pub path: String,
+    pub size: u64,
+    pub synced: bool,
+    pub advice: Advice,
 }
 
 #[derive(Serialize)]
@@ -158,6 +171,8 @@ pub struct PlanItem {
     pub size: u64,
     pub synced: bool,
     pub effect: Text,
+    /// Offered because of an AI answer, not a rule.
+    pub ai: bool,
 }
 
 #[derive(Serialize)]
@@ -192,8 +207,8 @@ pub struct Cleaned {
 
 /// What a cleanup took out of the tree, which itself never changes.
 #[derive(Default)]
-struct Removed {
-    nodes: HashSet<u32>,
+pub(crate) struct Removed {
+    pub(crate) nodes: HashSet<u32>,
     less: HashMap<u32, u64>,
     mix: HashMap<u32, Mix>,
     changed: bool,
@@ -202,15 +217,16 @@ struct Removed {
 pub struct Session {
     scan: u32,
     fast: bool,
-    set: RuleSet,
-    tree: Tree,
+    pub(crate) set: RuleSet,
+    pub(crate) tree: Tree,
     hits: Vec<Hit>,
-    by_node: HashMap<u32, usize>,
-    mix: HashMap<u32, Mix>,
+    pub(crate) by_node: HashMap<u32, usize>,
+    pub(crate) mix: HashMap<u32, Mix>,
     unreadable: usize,
     now: u64,
     kinds: OnceLock<Vec<Kind>>,
-    removed: RwLock<Removed>,
+    pub(crate) removed: RwLock<Removed>,
+    advice: RwLock<HashMap<u32, Advice>>,
     plan: Mutex<(u64, Option<Plan>)>,
 }
 
@@ -241,6 +257,7 @@ impl Session {
             now,
             kinds: OnceLock::new(),
             removed: RwLock::default(),
+            advice: RwLock::default(),
             plan: Mutex::default(),
         }
     }
@@ -271,7 +288,7 @@ impl Session {
         self.up(id).find_map(|i| self.by_node.get(&i)).map(|&h| &self.hits[h])
     }
 
-    fn size(&self, r: &Removed, id: u32) -> u64 {
+    pub(crate) fn size(&self, r: &Removed, id: u32) -> u64 {
         self.tree.entry(id).alloc.saturating_sub(r.less.get(&id).copied().unwrap_or(0))
     }
 
@@ -348,6 +365,10 @@ impl Session {
             mix: self.live_mix(&r, id),
             rule: hit.map(|h| self.text(h.rule)),
             idle_days: hit.and_then(|h| self.idle(h)),
+            advice: {
+                let known = self.advice.read().unwrap();
+                self.up(id).find_map(|i| known.get(&i).cloned())
+            },
         })
     }
 
@@ -511,16 +532,39 @@ impl Session {
         self.of_rule(&r, rule).into_iter().filter(safe).map(|h| (h.node, self.tree.entry(h.node).alloc)).collect()
     }
 
+    pub fn advise(&self, list: Vec<(u32, Advice)>) {
+        self.advice.write().unwrap().extend(list);
+    }
+
+    /// Largest first.
+    pub fn advised(&self) -> Vec<Advised> {
+        let r = self.removed.read().unwrap();
+        let known = self.advice.read().unwrap();
+        let live = known.iter().filter(|(&id, _)| !self.up(id).any(|i| r.nodes.contains(&i)));
+        let mut v: Vec<Advised> = live
+            .map(|(&id, advice)| {
+                let path = self.tree.path(id);
+                Advised { id, size: self.size(&r, id), synced: check::is_synced(&path), path, advice: advice.clone() }
+            })
+            .collect();
+        v.sort_by_key(|a| (std::cmp::Reverse(a.size), a.id));
+        v
+    }
+
     /// The list to confirm. Nothing changes on disk.
     pub fn prepare(&self, marks: &[Mark], commands: &[String]) -> Result<PlanView, Error> {
         let removed = self.removed.read().unwrap();
-        let chosen: Vec<Selection> = marks
+        let advice = self.advice.read().unwrap();
+        // The interface cannot offer a folder on its own: Rust must hold a "review" answer for it.
+        let by_ai = |s: &Selection| !self.by_node.contains_key(&s.node) && advice.get(&s.node).is_some_and(|a| a.risk == Risk::Review);
+        let (ai, chosen): (Vec<Selection>, Vec<Selection>) = marks
             .iter()
             .filter(|m| !removed.nodes.contains(&m.id))
             .map(|m| Selection { node: m.id, acknowledged: m.ack })
-            .collect();
+            .partition(by_ai);
         drop(removed);
         let mut plan = prepare(&self.set, &self.tree, &self.hits, &chosen);
+        plan.add_advised(&self.set, &self.tree, &self.hits, &ai);
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut lines = Vec::new();
         for id in commands {
@@ -536,11 +580,15 @@ impl Session {
                 lines.push(CommandInfo { line, ..info });
             }
         }
-        let effect = |id: &str| self.set.rules.iter().find(|r| r.id == id).map(|r| r.effect.clone()).unwrap_or_default();
+        let of_rule = |id: &str| self.set.rules.iter().find(|r| r.id == id).map(|r| r.effect.clone()).unwrap_or_default();
+        let effect = |i: &mdc_cleaner::plan::Item| {
+            let said = advice.get(&i.node()).filter(|_| i.rule == AI_RULE);
+            said.map(|a| Text { es: a.consequence.clone(), en: a.consequence.clone() }).unwrap_or_else(|| of_rule(&i.rule))
+        };
         let items: Vec<PlanItem> = plan
             .items()
             .iter()
-            .map(|i| PlanItem { path: i.path.clone(), verdict: i.verdict, size: i.alloc, synced: i.synced, effect: effect(&i.rule) })
+            .map(|i| PlanItem { path: i.path.clone(), verdict: i.verdict, size: i.alloc, synced: i.synced, effect: effect(i), ai: i.rule == AI_RULE })
             .collect();
         let refused = plan.refused().iter().map(|(p, r)| Refused { path: p.clone(), reason: r.clone() }).collect();
         let mut slot = self.plan.lock().unwrap();

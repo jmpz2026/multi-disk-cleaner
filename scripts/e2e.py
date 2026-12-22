@@ -4,7 +4,7 @@ Needs Python with Playwright, and a test build:
   npm run build --prefix ui
   cargo build -p multi-disk-cleaner --features custom-protocol
 """
-import json, os, pathlib, re, shutil, subprocess, sys, time
+import http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
 from playwright.sync_api import sync_playwright
 repo = pathlib.Path(__file__).resolve().parent.parent
 base = repo.parent / f"mdc-e2e-{os.getpid()}"
@@ -15,6 +15,19 @@ def check(name, cond, extra=""):
     global ok; ok &= bool(cond); print("ok  " if cond else "FAIL", name, extra)
 def put(rel, size):
     p = base / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(os.urandom(size)); return p
+asked = []
+class FakeAI(http.server.BaseHTTPRequestHandler):
+    """Stands in for a provider on this computer."""
+    def log_message(self, *a): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"]))); asked.append(body)
+        sent = json.loads(body["messages"][1]["content"])
+        said = [{"id": f["id"], "what": "Un <b>video</b> de viaje", "program": "", "risk": "review", "consequence": "Pierdes el video", "confidence": "low"} for f in sent]
+        said.append(dict(said[0], id=0))
+        out = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"folders": said})}}], "usage": {"prompt_tokens": 70, "completion_tokens": 30}}).encode()
+        self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
+ai = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeAI); threading.Thread(target=ai.serve_forever, daemon=True).start()
+data = pathlib.Path(tempfile.mkdtemp(prefix="mdc-e2e-data-"))
 base.mkdir()
 proc = None; bins = []
 try:
@@ -22,7 +35,7 @@ try:
         put(f"{a}/package.json", 20); put(f"{a}/package-lock.json", 20); put(f"{a}/node_modules/lib/index.js", n); put(f"{a}/src/app.js", 300_000)
     put("model/.venv/pyvenv.cfg", 50); put("model/.venv/Lib/site-packages/x.py", 5_000_000); put("video/viaje.mp4", 9_000_000)
     (base / "<img src=x onerror=alert(1)>".replace("<","(").replace(">",")")).write_text("x")
-    env = dict(os.environ, MDC_SCAN_ROOT=str(base), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9347")
+    env = dict(os.environ, MDC_SCAN_ROOT=str(base), MDC_DATA_DIR=str(data), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9347")
     logs_before = {p: p.stat().st_size for p in log.glob("*")} if log.exists() else {}
     proc = subprocess.Popen([str(repo / "target/debug/multi-disk-cleaner.exe")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     with sync_playwright() as p:
@@ -45,6 +58,19 @@ try:
         check("built-in Tauri commands denied", plug == "denied", plug)
         px = pg.evaluate("()=>{const c=document.querySelector('canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;const s=new Set();for(let i=0;i<d.length;i+=400)s.add(d[i]+','+d[i+1]+','+d[i+2]);return s.size}")
         check("treemap drawn", px > 5, px)
+        pg.get_by_role("button", name="Explicar carpetas sin clasificar").click(); pg.locator("dialog select").wait_for(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "ai-setup.png"))
+        check("claude needs consent", pg.get_by_role("button", name="Guardar y ver el costo").is_disabled())
+        pg.locator("dialog select").select_option("custom"); pg.get_by_label("Dirección del servidor").fill(f"http://127.0.0.1:{ai.server_port}/v1"); pg.locator("dialog input[list]").fill("prueba")
+        pg.get_by_role("button", name="Guardar y ver el costo").click(); pg.get_by_role("button", name="Analizar").wait_for(); pg.screenshot(path=str(shots / "ai-cost.png"))
+        check("nothing sent before the button", not asked)
+        pg.get_by_role("button", name="Analizar").click(); pg.get_by_text("1 carpeta explicada").wait_for(); pg.screenshot(path=str(shots / "ai-done.png"))
+        sent = json.loads(asked[0]["messages"][1]["content"]) if asked else []
+        check("one request with the unknown folder only", len(asked) == 1 and [f["path"] for f in sent] == [str(base / "video")], sent)
+        pg.get_by_role("button", name="Cerrar", exact=True).click(); said = pg.locator(".it.said"); said.wait_for(); said.scroll_into_view_if_needed(); said.click(position={"x": 60, "y": 10}); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "ai-list.png"))
+        check("the answer is plain text", "<b>video</b>" in said.inner_text() and said.locator("b", has_text=re.compile("^video$")).count() == 0)
+        if said.locator("input").is_checked(): said.locator("input").uncheck()
+        pg.get_by_role("button", name="Explicar más").click(); pg.get_by_text("No se envía nada").wait_for(); check("second time comes from the cache", len(asked) == 1)
+        pg.get_by_role("button", name="Cerrar", exact=True).click()
         pg.locator(".tab", has_text="Tipo").click(); pg.wait_for_timeout(200); pg.screenshot(path=str(shots / "kind.png")); pg.locator(".tab", has_text="Veredicto").click()
         pg.get_by_role("checkbox", name="Dependencias de Node.js", exact=True).click(); pg.locator('.foot .btn', has_text='MiB').wait_for()
         pg.locator(".it", has_text=".venv").locator("input").check(); pg.wait_for_timeout(400); pg.screenshot(path=str(shots / "marked.png"))
@@ -76,5 +102,5 @@ try:
     check("restored from the bin", (base / "web/node_modules/lib/index.js").stat().st_size == 6_000_000 and (base / "model/.venv/pyvenv.cfg").exists())
 finally:
     if proc: proc.terminate(); proc.wait(10)
-    shutil.rmtree(base)
+    shutil.rmtree(base); shutil.rmtree(data); ai.shutdown()
 print("ALL OK" if ok else "SOME FAILED"); sys.exit(not ok)

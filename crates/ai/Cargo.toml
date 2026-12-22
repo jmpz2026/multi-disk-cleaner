@@ -1,0 +1,17 @@
+[package]
+name = "mdc-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Beta: a minor release can change its interface.
+anthropic = "=0.5.0"
+blake3 = "1.8.9"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.55", features = ["time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1.55", features = ["rt", "net", "io-util"] }

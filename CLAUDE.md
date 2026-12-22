@@ -1,9 +1,12 @@
 # Multi Disk Cleaner
 
-Windows disk analyzer with rules and, later, AI explanations. Rust workspace, GPL-3.0, with a Tauri 2 interface in React and TypeScript.
+Windows disk analyzer with rules and AI explanations. Rust workspace, GPL-3.0, with a Tauri 2 interface in React and TypeScript.
 
 - `crates/scanner` reads the disk, `crates/rules` classifies and never deletes, `crates/cleaner` is the only crate that deletes.
 - `crates/session` answers the interface about one scan (paging, treemap, two-step cleaning) and has no window code. `src-tauri` only exposes it, and `ui` draws it.
+- `crates/ai` asks the providers and checks their answers, `crates/store` keeps settings, the AI cache and API keys. `src-tauri/src/ai.rs` joins them.
+- API keys and the privacy consent belong to a server address, not to a provider name. No key ever goes back to the interface, and AI errors carry no server text.
+- Change `VERSION` in `crates/ai/src/prompt.rs` when the prompt or its schema changes, or old cached answers stay. Prices in `price.rs` are a dated snapshot.
 - The interface sends scan, item and rule numbers or names, never paths to delete nor command lines. A cleanup needs the one-use token of the list the user saw.
 - The window has no Tauri capabilities and a strict CSP. Keep both.
 - Safety order: protected paths > rules > AI. The AI can never mark an item as safe or run anything.
@@ -11,4 +14,4 @@ Windows disk analyzer with rules and, later, AI explanations. Rust workspace, GP
 - Tests that delete files work only inside a temporary folder they create.
 - Every text exists in Spanish and English in `ui/src/i18n.ts`. A new `Reason` or `Error` in Rust needs its text there; a test checks it.
 - Checks: `cargo test --workspace`, `cargo clippy --workspace --all-targets`, and in `ui`: `npx tsc --noEmit`, `npx vitest run`. `ui/dist` must exist to compile `src-tauri`: run `npm run build` in `ui` first.
-- Real window: `python scripts/e2e.py`. It cleans and restores a folder it creates.
+- Real window: `python scripts/e2e.py`. It cleans and restores a folder it creates, and uses a fake AI provider. `MDC_SCAN_ROOT` and `MDC_DATA_DIR` only work in debug builds.

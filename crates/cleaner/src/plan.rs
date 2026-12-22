@@ -5,7 +5,7 @@ use crate::recycle::{Moved, Recycler};
 use crate::{bin, check, command, Log, Reason};
 use mdc_rules::rule::Command as Official;
 use mdc_rules::{Hit, Protected, RuleSet, Verdict};
-use mdc_scanner::tree::Tree;
+use mdc_scanner::tree::{Tree, NONE};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -59,6 +59,9 @@ impl CommandItem {
     }
 }
 
+/// Stands in for a rule when only an AI answer describes the item.
+pub const AI_RULE: &str = "ai";
+
 /// Must be shown whole before calling `confirm`.
 #[derive(Default)]
 pub struct Plan {
@@ -94,6 +97,51 @@ impl Plan {
             self.commands.push(CommandItem { command: c, rule: r.id.clone(), program, drive });
         }
         true
+    }
+
+    /// Adds folders that no rule knows and an AI answer described. They are always "review", need their own
+    /// mark, and must have nothing above or inside that a rule has already judged.
+    pub fn add_advised(&mut self, set: &RuleSet, tree: &Tree, hits: &[Hit], chosen: &[Selection]) {
+        // Every folder with a hit somewhere below, and the hits themselves.
+        let mut around: HashSet<u32> = HashSet::new();
+        for h in hits.iter().filter(|_| !chosen.is_empty()) {
+            let mut i = h.node;
+            while i != NONE && around.insert(i) {
+                i = tree.entry(i).parent;
+            }
+        }
+        let judged: HashSet<u32> = hits.iter().map(|h| h.node).collect();
+        for s in chosen {
+            if s.node as usize >= tree.len() || self.items.iter().any(|i| i.node == s.node) {
+                continue;
+            }
+            let path = tree.path(s.node);
+            let above = std::iter::successors(Some(s.node), |&i| Some(tree.entry(i).parent).filter(|&p| p != NONE));
+            let no = if around.contains(&s.node) || above.into_iter().any(|i| judged.contains(&i)) {
+                Some(Reason::NotOffered)
+            } else if set.guard().blocks(&path) {
+                Some(Reason::Protected)
+            } else if !s.acknowledged {
+                Some(Reason::NeedsAcknowledgement)
+            } else {
+                None
+            };
+            if let Some(r) = no {
+                self.refused.push((path, r));
+                continue;
+            }
+            let e = tree.entry(s.node);
+            self.items.push(Item {
+                node: s.node,
+                synced: check::is_synced(&path),
+                path,
+                rule: AI_RULE.into(),
+                verdict: Verdict::Review,
+                size: e.size,
+                alloc: e.alloc,
+                files: tree.files(s.node),
+            });
+        }
     }
 
     /// Call only after the user has accepted this list.

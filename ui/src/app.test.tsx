@@ -11,6 +11,15 @@ const group = (rule: string, verdict: string, count: number, command: object | n
 const row = (id: number, name: string, folder: boolean, verdict: string | null = null) => ({ id, name, folder, size: GIB, verdict, cloud: false, unreadable: false });
 const names: Record<number, [string, number | null]> = { 0: ["C:\\", null], 1: ["a", 0], 2: ["<img src=x onerror=alert(1)>", 0], 3: ["inner", 1] };
 
+const aiSettings = (current: string | null) => ({
+  current,
+  providers: [
+    { id: "claude", base_url: "https://api.anthropic.com", fixed_url: true, model: "claude-opus-5-6", models: ["claude-opus-5-6"], server: "https://api.anthropic.com", has_key: current === "claude", accepted: current === "claude" },
+    { id: "custom", base_url: "", fixed_url: false, model: "", models: [], server: null, has_key: false, accepted: false },
+  ],
+});
+const advice = (what: string, risk: string) => ({ what, program: "", risk, consequence: "Se pierde", confidence: "low" });
+
 let calls: [string, Record<string, unknown>][] = [];
 let answers: Record<string, (a: Record<string, unknown>) => unknown> = {};
 const last = (cmd: string) => calls.filter((c) => c[0] === cmd).at(-1)?.[1];
@@ -27,7 +36,7 @@ beforeEach(() => {
     detail: (a) => {
       const steps = [];
       for (let i: number | null = a.id as number; i !== null; i = names[i]![1]) steps.unshift({ id: i, name: names[i]![0] });
-      return { row: row(a.id as number, names[a.id as number]![0], a.id !== 2), path: steps.map((s) => s.name).join("\\"), files: 1, steps, mix: { safe: 0, review: 0, keep: 0 }, rule: null, idle_days: null };
+      return { row: row(a.id as number, names[a.id as number]![0], a.id !== 2), path: steps.map((s) => s.name).join("\\"), files: 1, steps, mix: { safe: 0, review: 0, keep: 0 }, rule: null, idle_days: null, advice: null };
     },
     treemap: () => [],
     groups: () => [group("npm", "safe", 2, { line: "npm cache clean --force", warning: { es: "Borra la caché", en: "x" } }), group("venv", "review", 2), group("docker", "keep", 1)],
@@ -35,9 +44,15 @@ beforeEach(() => {
     safe_ids: () => [[10, GIB], [11, GIB]],
     prepare: (a) => ({
       token: 5, size: GIB, refused: [{ path: "C:\\x", reason: { changed: "C:\\x\\y" } }],
-      items: (a.marks as { id: number }[]).map((m) => ({ path: `C:\\item${m.id}`, verdict: "safe", size: GIB, synced: false, effect: { es: "efecto", en: "effect" } })),
+      items: (a.marks as { id: number }[]).map((m) => ({ path: `C:\\item${m.id}`, verdict: "safe", size: GIB, synced: false, effect: { es: "efecto", en: "effect" }, ai: false })),
       commands: (a.commands as string[]).map((c) => ({ line: c, warning: { es: "aviso", en: "warning" } })),
     }),
+    ai_advice: () => [],
+    ai_settings: () => aiSettings(null),
+    ai_save: (a) => aiSettings((a.change as { provider: string }).provider),
+    ai_estimate: () => ({ server: "https://api.anthropic.com", model: "claude-opus-5-6", local: false, folders: 3, size: 3 * GIB, cached: 1, estimate: { usage: { input: 900, output: 400 }, cost: 0.0116 } }),
+    ai_analyze: () => ({ explained: 2, from_cache: 1, unanswered: 1, usage: { input: 800, output: 300 }, cost: 0.0092, cancelled: false, error: null }),
+    ai_progress: () => 0,
     clean: () => ({ done: [{ what: "C:\\item10", size: GIB, outcome: { recycled: { bin_path: "b" } } }, { what: "C:\\item11", size: GIB, outcome: { skipped: "bin-full" } }], error: null }),
     summary: () => ({ ...(answers.scan!({}) as object), changed: true }),
     scan_progress: () => ({ files: 1, bytes: 1 }),
@@ -140,6 +155,51 @@ test("the folder tree works with the keyboard and shows names as plain text", as
   // Closing the root with the mouse must not leave the selection hidden.
   fireEvent.click(document.querySelector("#f0 .tw")!);
   await waitFor(() => expect(tree.getAttribute("aria-activedescendant")).toBe("f0"));
+});
+
+test("nothing goes to an AI before accepting the notice and seeing the cost", async () => {
+  await scanned();
+  fireEvent.click(await screen.findByRole("button", { name: "Explicar carpetas sin clasificar" }));
+  const dialog = await screen.findByRole("dialog");
+  const save = (await within(dialog).findByRole("button", { name: "Guardar y ver el costo" })) as HTMLButtonElement;
+  expect(within(dialog).getByText(/rutas reales/).textContent).toContain("https://api.anthropic.com");
+  expect(within(dialog).getByText(/30 días/)).toBeTruthy();
+  expect(save.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText("Clave de API"), { target: { value: "sk-1" } });
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: /Acepto/ }));
+  fireEvent.click(save);
+  await within(dialog).findByText(/Costo aproximado: 0,012 USD/);
+  expect(last("ai_save")).toEqual({ change: { provider: "claude", base_url: "https://api.anthropic.com", model: "claude-opus-5-6", key: "sk-1", accept: "https://api.anthropic.com" } });
+  expect(last("ai_analyze")).toBeUndefined();
+  answers.ai_advice = () => [{ id: 2, path: "C:\\b", size: GIB, synced: false, advice: advice("<b>Juego</b>", "review") }, { id: 3, path: "C:\\c", size: GIB, synced: false, advice: advice("Fotos", "keep") }];
+  fireEvent.click(within(dialog).getByRole("button", { name: "Analizar" }));
+  await within(dialog).findByText("2 carpetas explicadas");
+  expect(last("ai_analyze")).toEqual({ scan: 7, lang: "es", server: "https://api.anthropic.com", model: "claude-opus-5-6" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar" }));
+  // Shown as text, and only "review" can be marked.
+  fireEvent.click(await screen.findByRole("checkbox", { name: /<b>Juego<\/b>/ }));
+  expect(screen.queryByRole("checkbox", { name: /Fotos/ })).toBeNull();
+  fireEvent.click(button(/Revisar y limpiar/));
+  await screen.findByText("Confirma qué se va a limpiar");
+  expect(last("prepare")?.marks).toEqual([{ id: 2, ack: true }]);
+});
+
+test("changing the server asks for permission again", async () => {
+  await scanned();
+  fireEvent.click(await screen.findByRole("button", { name: "Explicar carpetas sin clasificar" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Proveedor"), { target: { value: "custom" } });
+  const save = within(dialog).getByRole("button", { name: "Guardar y ver el costo" }) as HTMLButtonElement;
+  const url = within(dialog).getByLabelText("Dirección del servidor");
+  fireEvent.change(within(dialog).getByLabelText("Modelo"), { target: { value: "m" } });
+  fireEvent.change(url, { target: { value: "http://localhost:11434/v1" } });
+  expect(save.disabled).toBe(false);
+  fireEvent.change(url, { target: { value: "https://a.example/v1" } });
+  expect(save.disabled).toBe(true);
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: /Acepto/ }));
+  expect(save.disabled).toBe(false);
+  fireEvent.change(url, { target: { value: "https://b.example/v1" } });
+  expect(save.disabled).toBe(true);
 });
 
 test("English shows no Spanish text", async () => {

@@ -1,4 +1,4 @@
-import type { Verdict } from "./api";
+import type { Advice, Verdict } from "./api";
 import { useTexts } from "./i18n";
 
 export const paths = {
@@ -31,6 +31,18 @@ export function Chip({ verdict }: { verdict: Verdict | null }) {
     <span className={`chip ${v}`} title={t[v]} role="img" aria-label={t[v]}>
       <Icon name={v} />
     </span>
+  );
+}
+
+/** Always plain text, and always labelled as coming from the AI. */
+export function AdviceText({ advice }: { advice: Advice }) {
+  const { t } = useTexts();
+  return (
+    <div className="advice">
+      <p><b className="tag">{t.ai}</b> {advice.what} <small>({t.aiConfidence[advice.confidence]})</small></p>
+      {advice.program && <p>{t.aiProgram}: {advice.program}</p>}
+      <p>{t.ifDeleted}: {advice.consequence}</p>
+    </div>
   );
 }
 

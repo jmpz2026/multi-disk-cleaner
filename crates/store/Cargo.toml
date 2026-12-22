@@ -1,0 +1,9 @@
+[package]
+name = "mdc-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+keyring = "4.2"
+rusqlite = { version = "0.44", features = ["bundled"] }
