@@ -58,6 +58,9 @@ beforeEach(() => {
         { id: null, path: "C:\\<b>old</b>", kind: "gone", before: GIB, after: 0 },
       ],
     }),
+    update_status: () => ({ version: "0.2.0", auto: true }),
+    update_check: () => null,
+    update_progress: () => [1, 2],
     ai_settings: () => aiSettings(null),
     ai_models: () => ["claude-opus-5-6", "claude-new"],
     ai_save: (a) => aiSettings((a.change as { provider: string }).provider),
@@ -367,6 +370,35 @@ test("an answer arrives behind another view, and a failed question goes back to 
   done(said("", { error: { code: "no-tools" } }));
   expect((await screen.findByRole("alert")).textContent).toContain("no admite herramientas");
   expect(box().disabled).toBe(true);
+});
+
+test("an update is announced, and only installed when asked", async () => {
+  answers.update_check = () => "0.3.0";
+  answers.update_install = () => { throw { code: "update-signature" }; };
+  render(<App />);
+  await screen.findByText("Hay una versión nueva: 0.3.0");
+  fireEvent.click(button("Ver"));
+  const dialog = await screen.findByRole("dialog", { name: "Actualizaciones" });
+  await within(dialog).findByText("Tienes la versión 0.2.0.");
+  expect(last("update_install")).toBeUndefined();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Actualizar y reiniciar" }));
+  await within(dialog).findByText(/firma de la actualización no es válida/);
+  expect(last("update_install")).toEqual({ version: "0.3.0" });
+});
+
+test("with the automatic check off, it only looks when asked", async () => {
+  answers.update_status = () => ({ version: "0.2.0", auto: false });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Actualizaciones" }));
+  const dialog = await screen.findByRole("dialog");
+  const auto = (await within(dialog).findByRole("checkbox")) as HTMLInputElement;
+  expect(auto.checked).toBe(false);
+  expect(last("update_check")).toBeUndefined();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Buscar actualizaciones" }));
+  await within(dialog).findByText("Ya tienes la última versión.");
+  fireEvent.click(auto);
+  await waitFor(() => expect(auto.checked).toBe(true));
+  expect(last("update_auto")).toEqual({ on: true });
 });
 
 test("the model is chosen from the list of the provider", async () => {

@@ -17,6 +17,14 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://localhost:5183 http://localhost:5183"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCQjY0QTI3OEU0OUIxRDYKUldUV3NVbU9KMHEyQy9rL1hCdnNWL3Uvb0s1Y1luNitRa0kvQUxCNmZ3eWhUbk52M3lOYjhjRVoK",
+      "endpoints": ["https://github.com/jmpz2026/multi-disk-cleaner/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": false,
     "icon": ["icons/icon.ico"],

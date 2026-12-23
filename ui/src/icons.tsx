@@ -10,6 +10,7 @@ export const paths = {
   left: "M2 3h12v10H2zM6 3v10",
   right: "M2 3h12v10H2zM10 3v10",
   up: "M8 13V3.5M4 7.2l4-4 4 4",
+  update: "M8 2v7.5M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11",
   theme: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 2v12",
   warn: "M8 2.2L14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1",
   command: "M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3",

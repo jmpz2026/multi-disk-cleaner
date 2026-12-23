@@ -12,6 +12,7 @@ import { Icon } from "./icons";
 import { MapPane, type ColorBy } from "./MapPane";
 import { noMarks, type Marks } from "./marks";
 import { Recommendations } from "./Recommendations";
+import { UpdateDialog } from "./UpdateDialog";
 
 type Theme = "light" | "dark";
 
@@ -47,6 +48,9 @@ export function App() {
   const [side, setSide] = useState<"recs" | "changes" | "duplicates" | "chat">("recs");
   /** Kept here because the search goes on while another view is open. */
   const [searching, setSearching] = useState(false);
+  const [newer, setNewer] = useState<string | null>(null);
+  const [hideNewer, setHideNewer] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const chat = useChat(summary?.scan ?? null, lang);
   const t = texts[lang];
 
@@ -70,6 +74,11 @@ export function App() {
       setLetter((now) => (d.some((x) => x.letter === now) ? now : (d[0]?.letter ?? now)));
     }, fail);
   }, [fail]);
+
+  useEffect(() => {
+    // Without a connection there is nothing to say. The button in the dialog does tell.
+    api.updateStatus().then((s) => (s.auto ? api.updateCheck() : null)).then(setNewer, () => {});
+  }, []);
 
   const ntfs = drives.find((d) => d.letter === letter)?.ntfs ?? false;
 
@@ -156,6 +165,7 @@ export function App() {
         )}
         <span className="grow" />
         <Choice label={t.language} value={lang} onChange={setLang} options={[["es", "ES"], ["en", "EN"]]} />
+        <button className="btn icon" aria-label={t.updates} title={t.updates} onClick={() => setUpdating(true)}><Icon name="update" /></button>
         <button className="btn icon" aria-label={t.theme} title={t.theme} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           <Icon name="theme" />
         </button>
@@ -167,6 +177,14 @@ export function App() {
             <Icon name="warn" />
             <span>{errorText(error, lang)}</span>
             <button className="btn icon" aria-label={t.dismiss} onClick={() => setError(null)}><Icon name="close" /></button>
+          </div>
+        )}
+        {newer && !hideNewer && (
+          <div className="notice" role="status">
+            <Icon name="update" />
+            <span>{t.updateFound(newer)}</span>
+            <button className="btn" onClick={() => setUpdating(true)}>{t.updateSee}</button>
+            <button className="btn icon" aria-label={t.dismiss} onClick={() => setHideNewer(true)}><Icon name="close" /></button>
           </div>
         )}
         {ready && summary.changed && (
@@ -217,6 +235,7 @@ export function App() {
         )}
       </main>
 
+      {updating && <UpdateDialog found={newer} onFound={setNewer} onClose={() => setUpdating(false)} />}
       {asking && summary && <AiDialog scan={summary.scan} onClose={(any) => { setAsking(false); if (any) setAnswers((n) => n + 1); }} />}
       {plan && summary && <CleanDialog scan={summary.scan} plan={plan} onCancel={() => setPlan(null)} onDone={cleaned} />}
     </LangContext>

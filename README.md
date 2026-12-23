@@ -52,7 +52,7 @@ Lo que ninguna regla reconoce se queda sin clasificar. Puedes pedir a una IA que
 
 Baja `multi-disk-cleaner_<versión>_x64-setup.exe` de [Releases](https://github.com/jmpz2026/multi-disk-cleaner/releases). Se instala solo para tu usuario y no pide permiso de administrador.
 
-**Windows mostrará un aviso de SmartScreen**, porque el instalador no está firmado. Antes de abrirlo, comprueba que es el nuestro. Este comando debe dar el mismo valor que `SHA256SUMS.txt`, en la misma página:
+**Windows mostrará un aviso de SmartScreen**, porque el instalador no tiene un certificado de Windows. Antes de abrirlo, comprueba que es el nuestro. Este comando debe dar el mismo valor que `SHA256SUMS.txt`, en la misma página:
 
 ```powershell
 Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
@@ -61,6 +61,14 @@ Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
 Si coincide, pulsa **Más información** y después **Ejecutar de todas formas**.
 
 Al desinstalar se conservan tus ajustes, el historial y el registro de acciones, salvo que marques la casilla para borrar los datos. Las claves de IA siguen en el Administrador de credenciales de Windows: bórralas antes desde el programa, o después desde ahí.
+
+### Actualizaciones
+
+Desde la versión 0.2.0, el programa mira en GitHub al abrirse si hay una versión nueva, y te avisa. No envía nada de tus discos. Puedes apagarlo en **Actualizaciones**, el botón de la flecha hacia abajo, y buscar solo cuando quieras.
+
+No se descarga nada hasta que pulsas **Actualizar y reiniciar**. Antes de instalar, comprueba que el archivo lleva nuestra firma y es de la versión anunciada. No se actualiza durante un escaneo, una limpieza, una búsqueda o una respuesta de la IA.
+
+La versión 0.1.0 no sabe actualizarse: instala la siguiente a mano.
 
 ## Compílalo
 
@@ -125,7 +133,7 @@ Son opcionales y solo funcionan desde la ventana. Eliges el proveedor: Claude, D
 - **No pagas dos veces** por analizar una carpeta que no ha cambiado: la respuesta se guarda en tu equipo.
 - **Tu clave** queda en el Administrador de credenciales de Windows.
 
-Aún no se ha probado con proveedores reales, solo con servidores simulados.
+Probado con DeepSeek. Con los demás proveedores, solo con servidores simulados.
 
 ## Estado
 
@@ -135,7 +143,8 @@ Aún no se ha probado con proveedores reales, solo con servidores simulados.
 - [x] Ventana con árbol, mapa del disco y recomendaciones, en español e inglés
 - [x] Explicaciones con IA para lo desconocido, con el proveedor que elijas
 - [x] Historial, chat y archivos duplicados
-- [x] Instalador, sin firmar
+- [x] Instalador, sin el certificado de Windows
+- [x] Actualizaciones firmadas
 
 ## Licencia
 

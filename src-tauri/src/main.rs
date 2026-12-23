@@ -3,6 +3,7 @@
 mod ai;
 mod commands;
 mod shell;
+mod update;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -13,7 +14,9 @@ fn main() {
         std::process::exit(mdc_scanner::helper::run(&args[1..]));
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(commands::App::default())
+        .manage(update::Updates::default())
         .invoke_handler(tauri::generate_handler![
             commands::drives,
             commands::scan,
@@ -50,6 +53,11 @@ fn main() {
             ai::chat_status,
             ai::chat_accept,
             ai::chat_ask,
+            update::update_status,
+            update::update_auto,
+            update::update_check,
+            update::update_progress,
+            update::update_install,
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

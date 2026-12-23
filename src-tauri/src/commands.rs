@@ -49,6 +49,11 @@ impl App {
         self.0.cleaning.load(SeqCst)
     }
 
+    /// Nothing else can start until the result is dropped.
+    pub fn hold(&self) -> Result<impl Send + use<>, Error> {
+        Turn::take(&self.0)
+    }
+
     pub fn ai(&self) -> Arc<Ai> {
         self.0.ai.clone()
     }

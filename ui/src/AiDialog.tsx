@@ -132,7 +132,7 @@ export function AiDialog({ scan, onlySetup, onClose }: Props) {
   );
 }
 
-function Frame(p: { dialog: React.RefObject<HTMLDialogElement | null>; title: string; onCancel: () => void; children: ReactNode }) {
+export function Frame(p: { dialog: React.RefObject<HTMLDialogElement | null>; title: string; onCancel: () => void; children: ReactNode }) {
   return (
     <dialog ref={p.dialog} aria-labelledby="ai-title" onCancel={(e) => { e.preventDefault(); p.onCancel(); }}>
       <header><h2 id="ai-title">{p.title}</h2></header>

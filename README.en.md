@@ -52,7 +52,7 @@ What no rule recognizes stays unclassified. You can ask an AI to explain it.
 
 Get `multi-disk-cleaner_<version>_x64-setup.exe` from [Releases](https://github.com/jmpz2026/multi-disk-cleaner/releases). It installs only for your user and does not ask for administrator permission.
 
-**Windows will show a SmartScreen warning**, because the installer is not signed. Before you open it, check that it is ours. This command must give the same value as `SHA256SUMS.txt`, on the same page:
+**Windows will show a SmartScreen warning**, because the installer has no Windows certificate. Before you open it, check that it is ours. This command must give the same value as `SHA256SUMS.txt`, on the same page:
 
 ```powershell
 Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
@@ -61,6 +61,14 @@ Get-FileHash .\multi-disk-cleaner_*_x64-setup.exe
 If it matches, choose **More info** and then **Run anyway**.
 
 Uninstalling keeps your settings, the history and the action log, unless you check the box to delete the data. AI keys stay in Windows Credential Manager: delete them from the program first, or from there later.
+
+### Updates
+
+From version 0.2.0 on, the program checks GitHub for a new version when it opens, and tells you. It sends nothing about your drives. You can turn this off in **Updates**, the button with the arrow pointing down, and check only when you want.
+
+Nothing is downloaded until you press **Update and restart**. Before installing, it checks that the file has our signature and is the announced version. It does not update during a scan, a cleanup, a search or an AI answer.
+
+Version 0.1.0 cannot update itself: install the next one by hand.
 
 ## Build it
 
@@ -125,7 +133,7 @@ They are optional and only work from the window. You choose the provider: Claude
 - **You do not pay twice** for analyzing a folder that has not changed: the answer is kept on your computer.
 - **Your key** stays in Windows Credential Manager.
 
-It has not been tested with real providers yet, only with simulated servers.
+Tested with DeepSeek. With the other providers, only with simulated servers.
 
 ## Status
 
@@ -135,7 +143,8 @@ It has not been tested with real providers yet, only with simulated servers.
 - [x] Window with tree, disk map and recommendations, in Spanish and English
 - [x] AI explanations for the unknown, with the provider you choose
 - [x] History, chat and duplicate files
-- [x] Installer, not signed
+- [x] Installer, without a Windows certificate
+- [x] Signed updates
 
 ## License
 

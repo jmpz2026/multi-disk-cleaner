@@ -68,6 +68,7 @@ export type Outcome =
   | { "command-done": { code: number | null; freed: number; output: string } };
 export type Done = { what: string; size: number; outcome: Outcome };
 export type Cleaned = { done: Done[]; error: string | null };
+export type UpdateStatus = { version: string; auto: boolean };
 export type ApiError = { code: string; detail?: string | number };
 
 export function asError(e: unknown): ApiError {
@@ -104,6 +105,11 @@ export const api = {
   duplicatesProgress: () => invoke<[number, number]>("duplicates_progress"),
   cancelDuplicates: () => invoke<void>("cancel_duplicates"),
   duplicates: (scan: number, offset: number, limit: number) => invoke<Duplicates | null>("duplicates", { scan, offset, limit }),
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  updateAuto: (on: boolean) => invoke<void>("update_auto", { on }),
+  updateCheck: () => invoke<string | null>("update_check"),
+  updateProgress: () => invoke<[number, number]>("update_progress"),
+  updateInstall: (version: string) => invoke<void>("update_install", { version }),
   aiSettings: () => invoke<AiSettings>("ai_settings"),
   /** Without a key, Rust uses the one saved for that server. */
   aiModels: (provider: string, baseUrl: string, key: string | null) => invoke<string[]>("ai_models", { provider, baseUrl, key }),

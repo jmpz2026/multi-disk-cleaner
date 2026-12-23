@@ -21,6 +21,7 @@ use tauri::State;
 #[serde(untagged)]
 pub enum Fail {
     Ai(mdc_ai::Error),
+    Update(crate::update::Error),
     Other(Error),
 }
 
@@ -70,6 +71,11 @@ impl Ai {
         Ok(db)
     }
 
+    /// No request can start until the result is dropped.
+    pub fn hold(self: &Arc<Self>) -> Result<impl Send + use<>, Fail> {
+        Ok(Turn::take(self)?.0)
+    }
+
     pub fn cancel(&self) {
         self.watch.lock().unwrap().cancel.store(true, SeqCst);
     }
@@ -97,7 +103,7 @@ impl Drop for Turn {
 }
 
 /// Test builds can keep settings and keys apart from the real ones.
-fn test_dir() -> Option<PathBuf> {
+pub fn test_dir() -> Option<PathBuf> {
     std::env::var_os("MDC_DATA_DIR").filter(|_| cfg!(debug_assertions)).map(PathBuf::from)
 }
 
@@ -203,7 +209,7 @@ fn view(db: &Db) -> Result<Settings, Fail> {
     Ok(Settings { current: saved.current, providers })
 }
 
-async fn work<T: Send + 'static>(f: impl FnOnce() -> Result<T, Fail> + Send + 'static) -> Result<T, Fail> {
+pub async fn work<T: Send + 'static>(f: impl FnOnce() -> Result<T, Fail> + Send + 'static) -> Result<T, Fail> {
     blocking(move || Ok(f())).await?
 }
 

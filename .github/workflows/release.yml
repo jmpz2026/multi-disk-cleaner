@@ -1,6 +1,6 @@
 name: release
 
-# A version tag builds the installer and leaves a draft release. Publishing it is a manual step.
+# A version tag builds and signs the installer and leaves a draft release. Publishing it is a manual step.
 on:
   push:
     tags: ["v*"]
@@ -51,8 +51,41 @@ jobs:
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/nsis/SHA256SUMS.txt
 
-  draft:
+  sign:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Only the Tauri command line runs here, and no install script of any package.
+      - run: npm ci --prefix ui --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: files
+      - name: Sign the installer
+        run: ui/node_modules/.bin/tauri signer sign --app-version "${GITHUB_REF_NAME#v}" files/*-setup.exe > /dev/null
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Write latest.json
+        run: |
+          installer=$(basename files/*-setup.exe)
+          python3 -I scripts/latest_json.py "${GITHUB_REF_NAME#v}" "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$installer" "files/$installer.sig" latest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest
+          if-no-files-found: error
+          path: latest.json
+
+  draft:
+    needs: sign
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Only this job can write, and it does not run code from the dependencies.
@@ -63,6 +96,11 @@ jobs:
         with:
           name: installer
           path: files
-      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "$GITHUB_REF_NAME" --generate-notes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: latest
+          path: files
+      # Not a prerelease: installed programs only see the latest full release.
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
